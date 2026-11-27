@@ -63,3 +63,4 @@ Downloaded weights and built programs live in each baseline or variant’s Git-i
 1. Create a directory beside `models/efficientvit_sam_l0/baseline/` with your changes, build recipe, and loader. Follow the [INT8 SAM example](models/efficientvit_sam_l0/int8_stage3_stage4/).
 2. Have the loader return a segmenter with the baseline’s `segment(image, boxes)` interface. Register the loader by name in `pipeline.py` under `VARIANTS["segmenter"]`.
 3. Pass `--variant NAME` to `tinysegment segment` or `--segmenter-variant NAME` to `tinysegment run`. Compare the outputs on the same image. See the [baseline validation notes](docs/validation.md).
+4. Measure box-prompted mask accuracy on the fixed 1,000-image COCO validation split using the [SAM evaluation commands](models/efficientvit_sam_l0/evaluation/README.md).

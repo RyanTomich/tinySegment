@@ -11,6 +11,7 @@ dependencies = ["torch", "torchvision", "numpy", "pillow", "opencv-python", "pyy
 
 [project.optional-dependencies]
 speech = ["moonshine-voice==0.1.6"]
+eval = ["pycocotools==2.0.11"]
 
 [project.scripts]
 tinysegment = "tinysegment.cli:main"
@@ -24,6 +25,7 @@ include = ["models", "models.*", "tinysegment*", "efficientvit*", "ultralytics*"
 namespaces = false
 
 [tool.setuptools.package-data]
+"models.efficientvit_sam_l0.evaluation" = ["coco_val2017_*.json"]
 "*" = ["manifest.json", "calibration.json", "README.md", "upstream/provenance.json", "upstream/source-hashes.json", "upstream/licenses/*/*", "upstream/licenses/*/licenses/*"]
 clip = ["*.gz", "LICENSE"]
 efficientvit = ["LICENSE"]
