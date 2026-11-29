@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>TinySegment demo</title>
+  <style>
+    :root { color-scheme: light; --ink: #1c1915; --muted: #6b645c; --line: #e4ddd4; --paper: #faf7f2; --card: #fff; --accent: #0f6e56; }
+    * { box-sizing: border-box; }
+    body { margin: 0; font: 16px/1.45 "Segoe UI", sans-serif; color: var(--ink); background: var(--paper); }
+    main { max-width: 980px; margin: 0 auto; padding: 28px 20px 64px; }
+    h1 { font-size: 28px; margin: 0 0 8px; }
+    .warn { background: #fff4e5; border: 1px solid #e2b56a; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; }
+    .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+    .feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .stream { position: relative; }
+    img.feed { width: 100%; border-radius: 8px; background: #1c1915; min-height: 180px; display: block; }
+    .hud {
+      position: absolute; top: 8px; left: 8px;
+      background: rgba(0, 0, 0, 0.6); color: #fff;
+      font: 13px/1.2 ui-monospace, Consolas, monospace;
+      padding: 3px 6px; border-radius: 4px;
+    }
+    label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
+    .phrase { font-size: 22px; font-weight: 650; margin: 0; }
+    .meta, .status { color: var(--muted); font-size: 14px; }
+    .error { color: #9f2d2d; }
+    .tune { display: flex; gap: 12px; flex-wrap: wrap; align-items: end; }
+    input { font: inherit; border: 1px solid var(--line); border-radius: 8px; padding: 8px 10px; width: 8rem; }
+    button.secondary { background: #fff; color: var(--ink); border-color: var(--line); margin-top: 8px; }
+    details { margin: 0 0 10px; }
+    summary { cursor: pointer; color: var(--muted); font-size: 13px; }
+    details p { margin: 8px 0 0; font-size: 14px; }
+    details strong { color: var(--ink); }
+    th, td { text-align: right; padding: 6px 8px; border-bottom: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+    th:nth-child(-n+3), td:nth-child(-n+3) { text-align: left; }
+    th { color: var(--muted); font-size: 12px; font-weight: 650; }
+    ul { list-style: none; padding: 0; margin: 12px 0 0; }
+    li { padding: 8px 0; border-top: 1px solid var(--line); }
+    .meter { height: 8px; background: #efeae3; border-radius: 99px; overflow: hidden; margin-top: 8px; }
+    .meter > span { display: block; height: 100%; width: 0%; background: var(--accent); }
+    @media (max-width: 720px) { .feeds { grid-template-columns: 1fr; } }
+  </style>
+</head>
+<body>
+  <main>
+    <h1>TinySegment</h1>
+    <p class="status">Say “hey Bob”, then ask for an object. The line updates while you speak. The object is taken when the line finishes.</p>
+    <div id="warn" class="warn" hidden></div>
+
+    <section class="panel">
+      <div class="feeds">
+        <div>
+          <label>Camera</label>
+          <div class="stream">
+            <img id="cam" class="feed" alt="Camera">
+            <span id="fps" class="hud">— fps</span>
+          </div>
+          <div id="camera-status" class="status"></div>
+        </div>
+        <div>
+          <label>Mask</label>
+          <img id="mask" class="feed" alt="Segmentation mask">
+          <div id="vision-status" class="status"></div>
+        </div>
+      </div>
+    </section>
+
+    <section class="panel">
+      <label>Heard</label>
+      <p id="live" class="phrase">Waiting for speech.</p>
+      <div id="heard-meta" class="meta"></div>
+      <ul id="transcripts"></ul>
+      <button id="clear" class="secondary" type="button">Clear transcripts</button>
+    </section>
+
+    <section class="panel">
+      <label>Object</label>
+      <p id="phrase" class="phrase">Waiting for “hey Bob, …”.</p>
+      <div id="head" class="status"></div>
+    </section>
+
+    <section class="panel">
+      <label>Microphone</label>
+      <div class="tune">
+        <label>Level threshold <input id="rms" type="number" step="0.005" min="0"></label>
+        <label>Silence to end (ms) <input id="silence" type="number" step="50" min="100"></label>
+        <label>Minimum speech (ms) <input id="minimum" type="number" step="50" min="0"></label>
+        <button id="apply" type="button">Apply</button>
+      </div>
+      <div class="meter"><span id="level"></span></div>
+      <div id="speech-status" class="status"></div>
+    </section>
+
+    <section class="panel">
+      <label>Timing</label>
+      <details>
+        <summary>What the steps mean</summary>
+        <p><strong>Speech</strong> is written when silence ends an utterance. Detail is the finished line. Audio is how long the microphone gate was open. Speech is how long Moonshine took to close that line. The vision columns stay empty.</p>
+        <p><strong>Segment</strong> is written after a new object is sent through CLIP, YOLO-World, and SAM. Detail is the object name. Text is the CLIP prompt encode. Detect+mask is finding boxes and building the mask. Boxes is how many detections came back.</p>
+        <p><strong>Head</strong> is written immediately after that, when the demo asks the robot to face the mask. Detail is the result, such as a pixel or a skipped look. Head is how long that call took. With no daemon connected it returns immediately and the warning stays up.</p>
+      </details>
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Step</th>
+            <th>Detail</th>
+            <th>Audio</th>
+            <th>Speech</th>
+            <th>Text</th>
+            <th>Detect+mask</th>
+            <th>Boxes</th>
+            <th>Head</th>
+          </tr>
+        </thead>
+        <tbody id="events"></tbody>
+      </table>
+    </section>
+  </main>
+  <script>
+    const warn = document.querySelector('#warn');
+    const cam = document.querySelector('#cam');
+    const mask = document.querySelector('#mask');
+    let settingsReady = false;
+
+    async function refresh() {
+      const response = await fetch('/api/state');
+      const state = await response.json();
+      if (!state.robot.connected) {
+        warn.hidden = false;
+        warn.textContent = state.robot.head || 'No simulated or real robot is connected. The head will not move.';
+      } else {
+        warn.hidden = true;
+      }
+      document.querySelector('#live').textContent = state.focus.live || 'Waiting for speech.';
+      document.querySelector('#heard-meta').textContent = state.focus.heard
+        ? `Finished at ${state.focus.time}: ${state.focus.heard}` : '';
+      document.querySelector('#phrase').textContent = state.focus.phrase || 'Waiting for “hey Bob, …”.';
+      const list = document.querySelector('#transcripts');
+      list.replaceChildren(...(state.focus.transcripts || []).slice().reverse().map((item) => {
+        const row = document.createElement('li');
+        row.textContent = `${item.time}  ${item.text}`;
+        return row;
+      }));
+      document.querySelector('#head').textContent = state.robot.head || '';
+      document.querySelector('#fps').textContent = `${Number(state.camera.fps || 0).toFixed(1)} fps`;
+      const camera = state.camera.error ? `${state.camera.status}: ${state.camera.error}` : state.camera.status;
+      document.querySelector('#camera-status').textContent = camera;
+      document.querySelector('#vision-status').textContent =
+        `${state.vision.status}. ${state.vision.detections} detection(s).`;
+      const speech = state.speech;
+      document.querySelector('#speech-status').textContent = speech.error
+        ? `${speech.status}: ${speech.error}` : `${speech.status} · ${speech.source}`;
+      document.querySelector('#level').style.width = `${Math.min(100, speech.level * 400)}%`;
+      const events = document.querySelector('#events');
+      const cell = (value, suffix) => value === undefined || value === null || value === '' ? '—' : `${value}${suffix || ''}`;
+      events.replaceChildren(...(state.events || []).slice().reverse().map((event) => {
+        const row = document.createElement('tr');
+        for (const [text, suffix] of [
+          [event.time, ''], [event.step, ''], [event.detail, ''],
+          [event.audio_s, ' s'], [event.speech_ms, ' ms'], [event.text_ms, ' ms'],
+          [event.segment_ms, ' ms'], [event.boxes, ''], [event.head_ms, ' ms'],
+        ]) {
+          const column = document.createElement('td');
+          column.textContent = cell(text, suffix);
+          if (suffix === '' && text === event.detail) column.className = 'detail';
+          row.append(column);
+        }
+        return row;
+      }));
+      if (!settingsReady) {
+        document.querySelector('#rms').value = speech.rms_threshold;
+        document.querySelector('#silence').value = speech.silence_ms;
+        document.querySelector('#minimum').value = speech.min_speech_ms;
+        settingsReady = true;
+      }
+    }
+
+    document.querySelector('#clear').addEventListener('click', async () => {
+      await fetch('/api/transcripts/clear', {method: 'POST', headers: {'Content-Type': 'application/json'}, body: '{}'});
+      refresh();
+    });
+
+    document.querySelector('#apply').addEventListener('click', async () => {
+      await fetch('/api/settings', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          rms_threshold: Number(document.querySelector('#rms').value),
+          silence_ms: Number(document.querySelector('#silence').value),
+          min_speech_ms: Number(document.querySelector('#minimum').value),
+        }),
+      });
+    });
+
+    setInterval(() => { cam.src = '/camera.jpg?t=' + Date.now(); }, 500);
+    setInterval(() => { mask.src = '/mask.png?t=' + Date.now(); }, 500);
+    setInterval(() => { refresh().catch(() => {}); }, 250);
+    refresh();
+  </script>
+</body>
+</html>
