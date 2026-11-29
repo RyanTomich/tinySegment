@@ -1,0 +1,169 @@
+"""Camera, speech, segmentation, and an optional Reachy head."""
+import io
+import threading
+import time
+from datetime import datetime
+
+import numpy as np
+from PIL import Image
+
+from tinysegment.demo.camera import Camera
+from tinysegment.demo.focus import Focus
+from tinysegment.demo.speech import Speech
+from tinysegment.pipeline import load_models, render_overlay, segment_image
+
+
+class Demo:
+    def __init__(self, *, camera=0, weights_dir=None):
+        self.focus = Focus()
+        self.camera = Camera(camera)
+        self.speech = Speech(self.focus, self.request_segment, weights_dir, self.log)
+        self.weights_dir = weights_dir
+        self.mask_png = b''
+        self.detections = 0
+        self.vision_status = 'loading'
+        self.head_status = ''
+        self.robot = None
+        self.robot_error = ''
+        self.events = []
+        self._phrase = ''
+        self._ready = threading.Event()
+        self._stop = threading.Event()
+        self._models = None
+        self._lock = threading.Lock()
+
+    def start(self):
+        self.camera.start()
+        threading.Thread(target=self._load_vision, name='demo-vision-load', daemon=True).start()
+        threading.Thread(target=self._connect_robot, name='demo-robot', daemon=True).start()
+        self.speech.start()
+        self._segment_thread = threading.Thread(target=self._segment_loop, name='demo-segment', daemon=True)
+        self._segment_thread.start()
+
+    def stop(self):
+        self._stop.set()
+        self._ready.set()
+        self.speech.stop()
+        self.camera.stop()
+
+    def request_segment(self, phrase):
+        with self._lock:
+            self._phrase = phrase
+        self._ready.set()
+
+    def log(self, row):
+        record = {'time': datetime.now().strftime('%H:%M:%S'), **row}
+        parts = [record['time'], record.get('step', ''), record.get('detail', '')]
+        for key in ('audio_s', 'speech_ms', 'text_ms', 'segment_ms', 'boxes', 'head_ms'):
+            if key in record:
+                parts.append(f'{key}={record[key]}')
+        print('  '.join(str(part) for part in parts if part != ''), flush=True)
+        with self._lock:
+            self.events.append(record)
+            del self.events[:-30]
+
+    def state(self):
+        with self._lock:
+            events = list(self.events)
+        return {
+            'focus': self.focus.snapshot(),
+            'speech': {
+                'status': self.speech.status,
+                'error': self.speech.error,
+                'source': self.speech.source,
+                'level': round(self.speech.level, 4),
+                'active': self.speech.speech,
+                **self.speech.snapshot_settings(),
+            },
+            'camera': {'status': self.camera.status, 'error': self.camera.error, 'fps': round(self.camera.fps, 1)},
+            'vision': {'status': self.vision_status, 'detections': self.detections},
+            'robot': {
+                'connected': self.robot is not None,
+                'error': self.robot_error,
+                'head': self.head_status,
+            },
+            'events': events,
+        }
+
+    def _load_vision(self):
+        try:
+            import warnings
+            with warnings.catch_warnings():
+                warnings.filterwarnings('ignore', message='`torch.jit.load` is deprecated')
+                self._models = load_models(weights_dir=self.weights_dir)
+            self.vision_status = 'ready'
+        except Exception as exc:
+            self.vision_status = f'error: {type(exc).__name__}: {exc}'
+
+    def _connect_robot(self):
+        try:
+            from reachy_mini import ReachyMini
+            self.robot = ReachyMini(connection_mode='localhost_only', timeout=2.0, spawn_daemon=False)
+            self.head_status = 'Robot daemon connected'
+        except Exception as exc:
+            self.robot = None
+            self.robot_error = f'{type(exc).__name__}: {exc}'
+            self.head_status = 'No simulated or real robot is connected. The head will not move.'
+
+    def _segment_loop(self):
+        while not self._stop.is_set():
+            self._ready.wait()
+            self._ready.clear()
+            if self._stop.is_set():
+                return
+            with self._lock:
+                phrase = self._phrase
+            frame = self.camera.latest()
+            if not phrase or frame is None or self._models is None:
+                if phrase and not self.vision_status.startswith('error'):
+                    self._stop.wait(0.3)
+                    self._ready.set()
+                continue
+            try:
+                self.vision_status = 'segmenting'
+                image = Image.fromarray(frame[:, :, ::-1].copy())
+                text, detector, segmenter = self._models
+                labels = (phrase,)
+                started = time.perf_counter()
+                embedding = text.encode(labels)
+                encode_ms = (time.perf_counter() - started) * 1000
+                started = time.perf_counter()
+                detections, result = segment_image(image, labels, embedding, detector, segmenter)
+                segment_ms = (time.perf_counter() - started) * 1000
+                mask = result['combined_mask']
+                overlay = render_overlay(image, detections['boxes'], mask)
+                buffer = io.BytesIO()
+                overlay.save(buffer, format='PNG')
+                self.mask_png = buffer.getvalue()
+                self.detections = len(detections['boxes'])
+                self.vision_status = 'ready'
+                self.log({
+                    'step': 'Segment', 'detail': phrase,
+                    'text_ms': round(encode_ms), 'segment_ms': round(segment_ms), 'boxes': self.detections,
+                })
+                started = time.perf_counter()
+                self._look(mask, frame.shape[1], frame.shape[0])
+                self.log({'step': 'Head', 'detail': self.head_status, 'head_ms': round((time.perf_counter() - started) * 1000)})
+            except Exception as exc:
+                self.vision_status = f'error: {type(exc).__name__}: {exc}'
+
+    def _look(self, mask, width, height):
+        if self.robot is None:
+            self.head_status = 'No simulated or real robot is connected. The head will not move.'
+            return
+        ys, xs = np.nonzero(mask)
+        if xs.size == 0:
+            self.head_status = 'No object found, so the head stays put'
+            return
+        u = int(np.clip(round(float(xs.mean())), 1, width - 1))
+        v = int(np.clip(round(float(ys.mean())), 1, height - 1))
+        try:
+            camera = getattr(self.robot.media_manager, 'camera', None)
+            resolution = getattr(camera, 'resolution', None)
+            if resolution:
+                u = int(np.clip(round(u * resolution[0] / width), 1, resolution[0] - 1))
+                v = int(np.clip(round(v * resolution[1] / height), 1, resolution[1] - 1))
+            self.robot.look_at_image(u, v, duration=0.8)
+            self.head_status = f'Looking at pixel ({u}, {v})'
+        except Exception as exc:
+            self.head_status = f'Look skipped: {type(exc).__name__}: {exc}'
