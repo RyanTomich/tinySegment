@@ -19,9 +19,16 @@ class WeightSafetyTests(unittest.TestCase):
             original.parent.mkdir(parents=True)
             original.write_bytes(b'original')
             candidate = root / 'candidate.bin'; candidate.write_bytes(b'candidate')
-            alias = root / 'alias.png'; alias.symlink_to(original)
+            alias = root / 'alias.png'
+            try:
+                alias.symlink_to(original)
+            except OSError:
+                alias = None  # Creating a symlink needs an extra Windows privilege.
             hardlink = root / 'hardlink.png'; os.link(original, hardlink)
-            for output in [weights / 'new.png', original, alias, hardlink, root / 'unknown.pt', candidate]:
+            protected = [weights / 'new.png', original, hardlink, root / 'unknown.pt', candidate]
+            if alias is not None:
+                protected.append(alias)
+            for output in protected:
                 with self.assertRaises(ValueError):
                     validate_output_path(output, weights_dir=weights, inputs=[candidate])
             self.assertEqual(original.read_bytes(), b'original')
