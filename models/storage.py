@@ -3,6 +3,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import shutil
 import tempfile
 import urllib.request
 
@@ -96,7 +97,10 @@ def setup_weights(weights_dir=None, *, speech=False):
             with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as stream:
                 temporary = Path(stream.name)
             try:
-                urllib.request.urlretrieve(entry['url'], temporary)
+                # Cloudflare rejects urllib's default user agent on download.moonshine.ai.
+                request = urllib.request.Request(entry['url'], headers={'User-Agent': 'tinysegment'})
+                with urllib.request.urlopen(request) as response, temporary.open('wb') as stream:
+                    shutil.copyfileobj(response, stream)
                 verify_download(temporary, entry)
                 temporary.chmod(0o444)
                 try:
@@ -104,6 +108,9 @@ def setup_weights(weights_dir=None, *, speech=False):
                 except FileExistsError:
                     pass  # Verify the concurrent publication below.
             finally:
+                # Windows refuses to delete a read-only file, including one hard-link name.
+                if temporary.exists():
+                    temporary.chmod(temporary.stat().st_mode | 0o222)
                 temporary.unlink(missing_ok=True)
         verify_download(target, entry)
         target.chmod(target.stat().st_mode & ~0o222)
