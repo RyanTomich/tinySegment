@@ -1,0 +1,5 @@
+ultralytics>=8.4.81
+onnx
+onnxruntime
+onnxslim
+numpy
