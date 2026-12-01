@@ -54,6 +54,10 @@ tinysegment video person
 
 Downloaded weights and built programs live in each baseline or variant’s Git-ignored `artifacts/` directory.
 
+For a component-by-component walkthrough, setup and execution details, model/weight basics, evaluation guidance, and the existing SAM quantization and proposed YOLO pruning workflow, see the [codebase guide](docs/codebase-guide.md).
+
+For the detailed, step-by-step plan to build and evaluate a YOLO-World pruning implementation, see the [YOLO pruning guide](docs/yolo-pruning-guide.md).
+
 ## How to edit
 
 **Change the pipeline.** Edit `segment_image()` to change how detector boxes reach SAM, or `run()` to change the live camera loop. Both are in [pipeline.py](src/tinysegment/pipeline.py).

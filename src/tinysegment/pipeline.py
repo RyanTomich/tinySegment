@@ -54,6 +54,12 @@ def load_models(*, weights_dir=None, device='cpu', clip_checkpoint=None, detecto
                            program_dir=segmenter_program_dir, **options)
     return text, detector, segmenter
 
+def _load_pruned_detector(**kw):
+    from models.yolo_world_v2_small.structured_channels_v1.loader import load_detector
+    return load_detector(**kw)
+
+VARIANTS["detector"]["structured_channels_v1"] = _load_pruned_detector
+
 
 def segment_image(image, prompts, embeddings, detector, segmenter, *, legacy_marked_input=False,
                   confidence=.25, iou=.7, image_size=640):

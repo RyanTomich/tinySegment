@@ -1,0 +1,10 @@
+{
+  "method": "bottleneck_hidden_channels",
+  "score": "l1_bn",
+  "fraction": 0.2,
+  "multiple": 8,
+  "min_channels": 8,
+  "skip_regex": null,
+  "excluded": ["C2f/SPPF boundary channels", "neck concat paths", "detection head", "text projection / contrastive head"],
+  "note": "Default recipe. sweep.py overrides `fraction`; each artifact records its own full config + per-block widths."
+}
