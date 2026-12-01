@@ -47,6 +47,29 @@ The detector accepts **640 × 480** and **320 × 256** tensors (height × width 
 
 For an existing custom weights root, move the complete `yolo_world_v2_small/int8/artifacts/xnnpack/` directory to `yolo_world_v2_small/xnnpack_int8/artifacts/`. Both compiled programs and their manifest can be reused directly.
 
+**Time one image and prompt.** From the checkout root, run the baseline on one CPU thread. The JSON output reports individual request times, the median, and p95 in milliseconds after five warmups and 30 measured requests.
+
+```sh
+python -m benchmarks.first_mask tests/fixtures/bus.jpg person
+```
+
+**Compare three CPU backends.** Use the ExecuTorch environment above.
+
+```sh
+python -m benchmarks.single_object
+```
+
+The first run downloads missing pinned images and weights and builds missing programs. Prepared runs work offline. Each backend gets one untimed warmup on the first JPEG. Each timed pass then runs six paired rounds on each of three COCO JPEGs, using the prompt `bird` and one CPU thread. The runner checks the boxes and masks after both passes and saves the results when all checks pass. The XNNPACK columns compile YOLO backbone layers 0–9 and the first block of SAM stages 3 and 4. Each request re-encodes the prompt and image.
+
+Each run prints the five stage timings and independent JPEG-to-mask latency, then the path to `outputs/benchmarks/<run>/measurements.csv`. The CSV contains 54 stage-profiled and 54 end-to-end requests in integer nanoseconds. The table reports means and pooled within-image standard deviations in milliseconds. The adjacent `run.json` records the inputs, benchmark source hashes, program hashes, versions and CPU.
+
+To regenerate that table, set `CSV` to the printed measurements path. For a historical resident-latency or stage 4 operator table, set `REPORT` to the corresponding research `report.json`.
+
+```sh
+python -m benchmarks.single_object --report "$CSV"
+python -m benchmarks.report_table "$REPORT"
+```
+
 **Use the voice-controlled camera.** In the baseline environment, install Moonshine and start with `person`. Live speech appears in white at the bottom left. The current target stays pinned in cyan at the bottom right. Say “Reachy, bus” to switch targets. Press `q` to quit.
 
 ```sh
@@ -60,6 +83,7 @@ tinysegment video person
 | Location | What lives here |
 | --- | --- |
 | `src/tinysegment/` | CLI, model selection, image pipeline, and live camera loop |
+| `benchmarks/` | First-mask timing, three-backend comparison, and report generation |
 | `models/<family>/baseline/` | Original model source or runtime adapter, loader, and download manifest |
 | `models/<family>/<variant>/` | Experimental model changes, build recipe, and loader |
 
