@@ -19,6 +19,11 @@ from tinysegment.captions import draw_captions
 _WINDOW_TITLE = 'TinySegment'
 
 
+def _load_detector_xnnpack(**options):
+    from models.yolo_world_v2_small.xnnpack_int8.loader import load_detector
+    return load_detector(**options)
+
+
 def _load_int8(**options):
     from models.efficientvit_sam_l0.int8_stage3_stage4.loader import load_research_segmenter
     return load_research_segmenter(**options)
@@ -26,7 +31,7 @@ def _load_int8(**options):
 
 VARIANTS = {
     'clip': {'baseline': load_text_encoder},
-    'detector': {'baseline': load_detector},
+    'detector': {'baseline': load_detector, 'xnnpack_int8': _load_detector_xnnpack},
     'segmenter': {'baseline': load_segmenter, 'int8_stage3_stage4': _load_int8},
 }
 

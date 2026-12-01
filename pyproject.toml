@@ -25,6 +25,7 @@ include = ["models", "models.*", "tinysegment*", "efficientvit*", "ultralytics*"
 namespaces = false
 
 [tool.setuptools.package-data]
+"models.yolo_world_v2_small" = ["int8/*.py", "int8/requirements.txt", "int8/results/*.csv"]
 "models.efficientvit_sam_l0.evaluation" = ["coco_val2017_*.json"]
 "*" = ["manifest.json", "calibration.json", "README.md", "upstream/provenance.json", "upstream/source-hashes.json", "upstream/licenses/*/*", "upstream/licenses/*/licenses/*"]
 clip = ["*.gz", "LICENSE"]

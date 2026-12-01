@@ -36,6 +36,17 @@ python -m models.efficientvit_sam_l0.int8_stage3_stage4.build
 tinysegment run tests/fixtures/bus.jpg person --segmenter-variant int8_stage3_stage4 --output outputs/int8.png
 ```
 
+**Try the XNNPACK CPU detector.** In the same ExecuTorch environment, build the YOLO backbone from representative calibration JPEGs. The loader uses the compiled backbone and the matching PyTorch checkpoint for the prompt-conditioned detection head.
+
+```sh
+python -m models.yolo_world_v2_small.xnnpack_int8.build /path/to/calibration/*.jpg
+tinysegment run tests/fixtures/bus.jpg person --detector-variant xnnpack_int8 --output outputs/xnnpack.png
+```
+
+The detector accepts **640 × 480** and **320 × 256** tensors (height × width after letterboxing). The bus fixture produces these shapes with `--image-size 640` and `320`. To use INT8 SAM too, add `--segmenter-variant int8_stage3_stage4`. The earlier [standalone ONNX experiment](models/yolo_world_v2_small/int8/) includes its own export, benchmark, and evaluation scripts.
+
+For an existing custom weights root, move the complete `yolo_world_v2_small/int8/artifacts/xnnpack/` directory to `yolo_world_v2_small/xnnpack_int8/artifacts/`. Both compiled programs and their manifest can be reused directly.
+
 **Use the voice-controlled camera.** In the baseline environment, install Moonshine and start with `person`. Live speech appears in white at the bottom left. The current target stays pinned in cyan at the bottom right. Say “Reachy, bus” to switch targets. Press `q` to quit.
 
 ```sh
