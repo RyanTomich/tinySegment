@@ -1,8 +1,8 @@
-"""Calibration and held-out records from the pinned COCO train2017 subset.
+"""Calibration and held-out records from a seeded COCO train2017 subset.
 
-``CalibrationSet`` walks the images of ``calibration_train2017.json`` with one ``role`` ("calib",
-512 images, or "heldout", 256 images) in manifest order. Every image file is checked against its
-manifest SHA-256 once per process; a missing or mismatched file raises before any record is built.
+``CalibrationSet`` walks the images of the manifest that setup writes, with one ``role`` ("calib",
+512 images, or "heldout", 256 images) in manifest order. A missing image raises before any record
+is built.
 
 Preprocessing is the predictor's own. The image is opened with PIL and converted to RGB without EXIF
 transposition (COCO coordinates refer to the stored raster, as in ``evaluation/coco_data.py``), then
@@ -41,10 +41,13 @@ Data setup. The images are COCO train2017, so they never overlap the val2017 ben
 
     python -m models.efficientvit_sam_l0.pruned.calibration setup [--coco-root DIR]
 
-fetches the 768 manifest images into ``train2017_subset/`` (each checked against its SHA-256) and
-writes ``annotations/instances_train2017_calib768.json``, the manifest images' entries of the official
-``instances_train2017.json``. That file is read from ``annotations/`` when present, else from the
-official annotations archive, with the evaluation's download helpers.
+reads the official ``instances_train2017.json`` (from ``annotations/`` when present, else from the
+official annotations archive, with the evaluation's download helpers) and checks its SHA-256. It
+samples 768 image ids with ``random.Random(0)`` from the sorted ids of images with an eligible
+annotation (non-crowd, area >= 1, positive box); the first 512 are "calib", the last 256 "heldout".
+It writes ``annotations/instances_train2017_calib768.json`` (those images' entries of the official
+file) and ``annotations/calibration_train2017.json`` (the manifest: the images in sampled order),
+then fetches the images into ``train2017_subset/``, checking that each decodes at its annotated size.
 """
 import contextlib
 import hashlib
@@ -52,17 +55,22 @@ import io
 import json
 import os
 from pathlib import Path
+import random
 
 import numpy as np
 
-MANIFEST_PATH = Path(__file__).resolve().with_name('calibration_train2017.json')
+MANIFEST_FILE = Path('annotations') / 'calibration_train2017.json'
 ANNOTATION_FILE = Path('annotations') / 'instances_train2017_calib768.json'
-ROLES = ('calib', 'heldout')
+TRAIN_ANNOTATIONS = Path('annotations') / 'instances_train2017.json'
+TRAIN_ANNOTATIONS_SHA256 = '610fce4944abdeb15354cc765333805529359d12d88f2f711393ca586901d01d'
+IMAGE_DIR = 'train2017_subset'
+SEED = 0
+ROLE_COUNTS = {'calib': 512, 'heldout': 256}
+ROLES = tuple(ROLE_COUNTS)
 LOW_RES = 256
 PROMPT_FRAME = 1024
 
-_VERIFIED = {}   # Resolved image path -> (size, mtime_ns, sha256) already checked in this process.
-_HASHED = {}     # Resolved path -> (size, mtime_ns, sha256) of other files hashed in this process.
+_HASHED = {}     # Resolved path -> (size, mtime_ns, sha256) of files hashed in this process.
 _COCO = {}       # Resolved annotation path -> pycocotools COCO object.
 _TOOLS = {}
 
@@ -76,8 +84,11 @@ def default_coco_root():
     return CACHE
 
 
-def read_manifest(path=MANIFEST_PATH):
-    return json.loads(Path(path).read_text(encoding='utf-8'))
+def read_manifest(path):
+    path = Path(path)
+    if not path.is_file():
+        raise FileNotFoundError(f'Missing {path}. Run the calibration setup command first.')
+    return json.loads(path.read_text(encoding='utf-8'))
 
 
 def file_sha256(path):
@@ -186,14 +197,14 @@ class CalibrationSet:
     """
 
     def __init__(self, coco_root=None, role='calib', limit=None, cache=True, max_boxes=4, *,
-                 manifest=MANIFEST_PATH, masks=True, _shared=None):
+                 manifest=None, masks=True, _shared=None):
         if role not in ROLES:
             raise ValueError(f'role must be one of {ROLES}, not {role!r}')
         if max_boxes is not None and max_boxes < 1:
             raise ValueError('max_boxes must be positive')
         self.coco_root = Path(coco_root if coco_root is not None else default_coco_root()).expanduser()
         self.role, self.max_boxes, self.cache, self.with_masks = role, max_boxes, cache, masks
-        self.manifest_path = Path(manifest)
+        self.manifest_path = Path(manifest) if manifest is not None else self.coco_root / MANIFEST_FILE
         if _shared is not None:
             self._manifest, entries, self._cache = _shared
         else:
@@ -223,12 +234,13 @@ class CalibrationSet:
     def fingerprint(self, *, masks=None):
         """What the records' content depends on, independent of where the files are stored.
 
-        ``images_sha256`` hashes the ordered ``[id, file sha256]`` pairs of the images. With
+        ``images_sha256`` hashes the ordered ``[id, file sha256]`` pairs of the image files. With
         ``masks`` (default: whether this set builds mask fields) it adds ``max_boxes`` and the
         annotation file's SHA-256, which fix the boxes and targets. Score caches key on this.
         """
         masks = self.with_masks if masks is None else masks
-        listing = json.dumps([[int(e['id']), e['sha256']] for e in self.entries], separators=(',', ':'))
+        pairs = [[int(e['id']), cached_sha256(self.image_dir / e['file_name'])] for e in self.entries]
+        listing = json.dumps(pairs, separators=(',', ':'))
         result = {'role': self.role, 'count': len(self),
                   'images_sha256': hashlib.sha256(listing.encode('utf-8')).hexdigest()}
         if masks:
@@ -325,31 +337,11 @@ class CalibrationSet:
     # Verification
 
     def _verify(self):
-        missing, mismatched = [], []
-        for entry in self.entries:
-            path = (self.image_dir / entry['file_name'])
-            if not path.is_file():
-                missing.append(entry['file_name'])
-                continue
-            expected = entry.get('sha256')
-            if not expected:
-                raise ValueError(f'Manifest entry {entry["file_name"]} has no sha256; finish the download step first')
-            stat = path.stat()
-            key = str(path.resolve())
-            known = _VERIFIED.get(key)
-            if known is not None and known[:2] == (stat.st_size, stat.st_mtime_ns) and known[2] == expected:
-                continue
-            actual = file_sha256(path)
-            if actual != expected:
-                mismatched.append(entry['file_name'])
-                continue
-            _VERIFIED[key] = (stat.st_size, stat.st_mtime_ns, actual)
+        missing = [entry['file_name'] for entry in self.entries
+                   if not (self.image_dir / entry['file_name']).is_file()]
         if missing:
             raise FileNotFoundError(f'{len(missing)} calibration images are missing from {self.image_dir}, '
                                     f'for example {missing[:3]}')
-        if mismatched:
-            raise ValueError(f'{len(mismatched)} calibration images do not match their manifest SHA-256, '
-                             f'for example {mismatched[:3]}')
         if self.with_masks and self.entries and not self.annotation_path.is_file():
             raise FileNotFoundError(f'Missing calibration annotations: {self.annotation_path}')
 
@@ -374,27 +366,68 @@ def batches(data, count=None, batch_size=1):
 
 # Data setup
 
-TRAIN_ANNOTATIONS = Path('annotations') / 'instances_train2017.json'
+
+def eligible(ann):
+    return not ann['iscrowd'] and ann['area'] >= 1 and min(ann['bbox'][2:]) > 0
+
+
+def select_images(source):
+    """Manifest entries for the seeded sample of the official train2017 annotations, in sample order."""
+    ann_ids = {}
+    for ann in source['annotations']:
+        if eligible(ann):
+            ann_ids.setdefault(ann['image_id'], []).append(ann['id'])
+    roles = [role for role, count in ROLE_COUNTS.items() for _ in range(count)]
+    sampled = random.Random(SEED).sample(sorted(ann_ids), len(roles))
+    images = {image['id']: image for image in source['images']}
+    return [{'id': image_id, 'role': role,
+             **{key: images[image_id][key] for key in ('file_name', 'width', 'height')},
+             'ann_ids': sorted(ann_ids[image_id])}
+            for image_id, role in zip(sampled, roles, strict=True)]
+
+
+def manifest_header():
+    """The selection rule, recorded in the manifest and checked when it is reused."""
+    return {'split': 'train2017', 'seed': SEED, **ROLE_COUNTS, 'image_dir': IMAGE_DIR,
+            'source_annotations_sha256': TRAIN_ANNOTATIONS_SHA256}
+
+
+def verify_manifest(path):
+    manifest = read_manifest(path)
+    roles = [entry['role'] for entry in manifest.get('images', [])]
+    if (any(manifest.get(key) != value for key, value in manifest_header().items())
+            or roles != [role for role, count in ROLE_COUNTS.items() for _ in range(count)]):
+        raise ValueError(f'{path} does not match the calibration selection; move it aside and rerun setup')
+
+
+def verify_source(path):
+    if file_sha256(path) != TRAIN_ANNOTATIONS_SHA256:
+        raise ValueError(f'Expected official COCO train2017 instance annotations at {path} (SHA-256 mismatch)')
+
+
+def read_source(root):
+    """The verified official train2017 annotations, from ``root`` or else from the official archive."""
+    from tempfile import TemporaryDirectory, TemporaryFile
+    from zipfile import ZipFile
+    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download
+
+    with TemporaryDirectory() as directory:
+        path = Path(root) / TRAIN_ANNOTATIONS
+        if not path.is_file():
+            with TemporaryFile() as archive:
+                download(f'{BASE_URL}/annotations/annotations_trainval2017.zip', archive)
+                with ZipFile(archive) as bundle:
+                    path = Path(bundle.extract(TRAIN_ANNOTATIONS.as_posix(), directory))
+        verify_source(path)
+        return json.loads(path.read_text(encoding='utf-8'))
 
 
 def _manifest_ids(manifest):
     return {int(entry['id']): entry for entry in manifest['images']}
 
 
-def write_calibration_annotations(stream, manifest, root):
+def write_calibration_annotations(stream, manifest, source):
     """Write the manifest images' entries of the official train2017 instance annotations."""
-    from tempfile import TemporaryFile
-    from zipfile import ZipFile
-    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download
-
-    local = Path(root) / TRAIN_ANNOTATIONS
-    if local.is_file():
-        source = json.loads(local.read_text(encoding='utf-8'))
-    else:
-        with TemporaryFile() as archive:
-            download(f'{BASE_URL}/annotations/annotations_trainval2017.zip', archive)
-            with ZipFile(archive) as bundle, bundle.open(str(TRAIN_ANNOTATIONS.as_posix())) as member:
-                source = json.load(member)
     ids = _manifest_ids(manifest)
     subset = {key: value for key, value in source.items() if key not in ('images', 'annotations')}
     subset['images'] = [image for image in source['images'] if image['id'] in ids]
@@ -417,35 +450,31 @@ def verify_calibration_annotations(path, manifest):
             raise ValueError(f'{path}: image {image_id} lacks manifest annotations {missing[:5]}')
 
 
-def setup_calibration(coco_root=None, manifest_path=MANIFEST_PATH):
-    """Fetch and verify the calibration images and annotations; return the root."""
+def setup_calibration(coco_root=None):
+    """Select, fetch and verify the calibration images and annotations; return the root."""
     from concurrent.futures import ThreadPoolExecutor
     from tqdm import tqdm
-    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download, prepare_file
+    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download, prepare_file, read_image
 
     root = Path(coco_root if coco_root is not None else default_coco_root()).expanduser()
+    manifest_path, annotations = root / MANIFEST_FILE, root / ANNOTATION_FILE
+    if not (manifest_path.is_file() and annotations.is_file()):
+        source = read_source(root)
+        selected = {**manifest_header(), 'images': select_images(source)}
+        prepare_file(annotations, lambda stream: write_calibration_annotations(stream, selected, source),
+                     lambda path: verify_calibration_annotations(path, selected))
+        prepare_file(manifest_path, lambda stream: stream.write(json.dumps(selected).encode('utf-8')),
+                     verify_manifest)
+    verify_manifest(manifest_path)
     manifest = read_manifest(manifest_path)
-    annotations = root / ANNOTATION_FILE
-    prepare_file(annotations, lambda stream: write_calibration_annotations(stream, manifest, root),
-                 lambda path: verify_calibration_annotations(path, manifest))
-    digest = file_sha256(annotations)
-    if digest != manifest.get('annotations_sha256'):
-        print(f'Note: {annotations} has SHA-256 {digest}, the manifest records {manifest.get("annotations_sha256")}. '
-              'Every manifest image and annotation is present; score caches key on the actual hash.')
-    image_dir = root / manifest['image_dir']
-
-    def verify_image(entry):
-        def verify(path):
-            if file_sha256(path) != entry['sha256']:
-                raise ValueError(f'SHA-256 mismatch for {path}')
-            load_rgb(path, entry['width'], entry['height'])
-        return verify
+    verify_calibration_annotations(annotations, manifest)
 
     def prepare_image(entry):
         name = entry['file_name']
         try:
-            prepare_file(image_dir / name, lambda stream: download(f'{BASE_URL}/train2017/{name}', stream),
-                         verify_image(entry))
+            prepare_file(root / IMAGE_DIR / name,
+                         lambda stream: download(f'{BASE_URL}/train2017/{name}', stream),
+                         lambda path: read_image(path, entry))
         except (OSError, ValueError) as exc:
             raise RuntimeError(f'Calibration setup failed for image {entry["id"]} ({name}): {exc}') from exc
 
@@ -466,7 +495,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         root = setup_calibration(args.coco_root)
-        print(f'Prepared {len(read_manifest()["images"])} calibration images at {root}')
+        print(f'Prepared {sum(ROLE_COUNTS.values())} calibration images at {root}')
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(1, f'{exc}\n')
 
