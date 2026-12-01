@@ -14,6 +14,10 @@ def configure_ultralytics():
 
 
 class Detector(Stage):
+    @property
+    def device(self):
+        return next(self.model.parameters()).device
+
     def preprocess(self, image, image_size=640):
         import cv2
         import numpy as np
@@ -28,7 +32,7 @@ class Detector(Stage):
         resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w, h) else rgb
         padded = cv2.copyMakeBorder(resized, round(dh - .1), round(dh + .1), round(dw - .1), round(dw + .1), cv2.BORDER_CONSTANT, value=(114, 114, 114))
         tensor = torch.from_numpy(np.ascontiguousarray(padded.transpose(2, 0, 1))).unsqueeze(0)
-        return tensor.to(next(self.model.parameters()).device).float() / 255
+        return tensor.to(self.device).float() / 255
 
     def forward(self, images, embeddings):
         self.model.model[-1].nc = embeddings.shape[1]
@@ -45,7 +49,7 @@ class Detector(Stage):
         import torch
         if not labels or any(not isinstance(s, str) or not s.strip() for s in labels):
             raise ValueError('Embedding labels must be nonempty strings')
-        features = torch.as_tensor(embeddings, dtype=torch.float32, device=next(self.model.parameters()).device)
+        features = torch.as_tensor(embeddings, dtype=torch.float32, device=self.device)
         if features.shape != (1, len(labels), 512) or not torch.isfinite(features).all():
             raise ValueError('Embeddings must be finite with shape [1, number_of_labels, 512]')
         if not 0 <= confidence <= 1 or not 0 <= iou <= 1:

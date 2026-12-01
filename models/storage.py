@@ -115,5 +115,5 @@ def verify_download(path, entry):
         raise ValueError(f"Baseline checksum mismatch for {entry['file']}: {path}")
 
 
-def variant_artifacts(variant, weights_dir=None):
-    return Path(weights_dir or default_weights_dir()).expanduser() / FAMILIES['segmenter'] / variant / 'artifacts'
+def variant_artifacts(variant, weights_dir=None, *, stage='segmenter'):
+    return Path(weights_dir or default_weights_dir()).expanduser() / FAMILIES[stage] / variant / 'artifacts'

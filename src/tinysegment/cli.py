@@ -68,7 +68,8 @@ def execute(args):
     if args.command == 'inspect':
         stage = load_stage(args.model, **options)
         print(stage.model)
-        print(json.dumps({**stage.metadata, 'sha256':sha256(stage.checkpoint), 'parameters':sum(p.numel() for p in stage.model.parameters()), 'source':inspect.getfile(type(stage.model))}, indent=2))
+        parameters = sum(p.numel() for p in stage.model.parameters())
+        print(json.dumps({**stage.metadata, 'sha256':sha256(stage.checkpoint), 'parameters':parameters, 'source':inspect.getfile(type(stage.model))}, indent=2))
         return
     import numpy as np
     if args.command in ('run', 'video'):
@@ -83,6 +84,11 @@ def execute(args):
     inputs = [getattr(args, attribute, None) for attribute in
               ['image', 'embeddings', 'boxes', 'checkpoint', 'clip_checkpoint',
                'detector_checkpoint', 'segmenter_checkpoint']]
+    detector_variant = args.variant if args.command == 'detect' else getattr(args, 'detector_variant', None)
+    if detector_variant == 'xnnpack_int8':
+        from models.yolo_world_v2_small.xnnpack_int8.loader import PROGRAMS, program_dir
+        directory = program_dir(args.weights_dir)
+        inputs.extend(directory / name for name in ('manifest.json', *PROGRAMS.values()))
     if (args.command == 'segment' and args.variant == 'int8_stage3_stage4'
             or args.command == 'run' and args.segmenter_variant == 'int8_stage3_stage4'):
         from models.efficientvit_sam_l0.int8_stage3_stage4.loader import program_paths
