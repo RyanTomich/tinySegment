@@ -95,20 +95,25 @@ def prepare_file(path, write, verify):
         verify(path)
         return
     path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=path.parent) as temp:
-        write(temp)
-        temp.flush()
-        verify(Path(temp.name))
+    # Close the temporary file before verifying it: Windows cannot reopen an open NamedTemporaryFile.
+    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
+        temporary = Path(temp.name)
+    try:
+        with temporary.open('wb') as stream:
+            write(stream)
+        verify(temporary)
         try:
-            os.link(temp.name, path)
+            os.link(temporary, path)
         except FileExistsError:
             verify(path)
+    finally:
+        temporary.unlink(missing_ok=True)
 
 
 def download_annotations(destination):
     with TemporaryFile() as archive:
         download(f'{BASE_URL}/annotations/annotations_trainval2017.zip', archive)
-        with ZipFile(archive) as bundle, bundle.open(str(ANNOTATIONS)) as source:
+        with ZipFile(archive) as bundle, bundle.open(ANNOTATIONS.as_posix()) as source:
             shutil.copyfileobj(source, destination)
 
 
