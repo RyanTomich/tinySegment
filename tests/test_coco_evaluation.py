@@ -31,15 +31,35 @@ class SplitTests(unittest.TestCase):
         self.assertTrue(excluded.isdisjoint(map(int, fixed)))
 
     def test_all_variants_discovers_a_new_registry_entry(self):
-        from tinysegment.pipeline import VARIANTS
+        from tinysegment.pipeline import CHECKPOINT_REQUIRED, VARIANTS
 
         with patch.dict(VARIANTS['segmenter'], {'prototype': Mock()}), patch.object(coco, 'run') as run:
             with patch('sys.argv', ['coco', 'run', '--all-variants']):
                 coco.main()
-            self.assertEqual(set(run.call_args.args[1]), set(VARIANTS['segmenter']))
+            # Variants without default weights are skipped unless given a checkpoint.
+            expected = {n for n in VARIANTS['segmenter'] if ('segmenter', n) not in CHECKPOINT_REQUIRED}
+            self.assertEqual(set(run.call_args.args[1]), expected)
+            self.assertIn('prototype', expected)
             with patch('sys.argv', ['coco', 'run', '--variant', 'prototype', '--variant', 'baseline']):
                 coco.main()
             self.assertEqual(list(run.call_args.args[1]), ['prototype', 'baseline'])
+
+    def test_pruned_variant_takes_a_checkpoint(self):
+        with patch.object(coco, 'run') as run:
+            with patch('sys.argv', ['coco', 'run', '--variant', 'baseline', '--variant', 'pruned',
+                                    '--checkpoint', 'pruned=runs/pruning/models/x/model.pt']):
+                coco.main()
+            args, names = run.call_args.args
+            self.assertEqual(list(names), ['baseline', 'pruned'])
+            self.assertEqual(args.checkpoints, {'pruned': Path('runs/pruning/models/x/model.pt')})
+            with patch('sys.argv', ['coco', 'run', '--all-variants', '--checkpoint', 'pruned=m.pt']):
+                coco.main()
+            self.assertIn('pruned', run.call_args.args[1])
+            for argv in (['--variant', 'pruned'], ['--variant', 'baseline', '--checkpoint', 'pruned=m.pt'],
+                         ['--variant', 'pruned', '--checkpoint', 'nope=m.pt']):
+                with patch('sys.argv', ['coco', 'run', *argv]), patch('sys.stderr'), \
+                        self.assertRaises(SystemExit):
+                    coco.main()
 
     def test_interrupted_download_can_be_retried(self):
         with TemporaryDirectory() as tmp:

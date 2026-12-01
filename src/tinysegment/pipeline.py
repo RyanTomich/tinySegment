@@ -24,11 +24,18 @@ def _load_int8(**options):
     return load_research_segmenter(**options)
 
 
+def _load_pruned(**options):
+    from models.efficientvit_sam_l0.pruned.loader import load_segmenter as load_pruned_segmenter
+    return load_pruned_segmenter(**options)
+
+
 VARIANTS = {
     'clip': {'baseline': load_text_encoder},
     'detector': {'baseline': load_detector},
-    'segmenter': {'baseline': load_segmenter, 'int8_stage3_stage4': _load_int8},
+    'segmenter': {'baseline': load_segmenter, 'int8_stage3_stage4': _load_int8, 'pruned': _load_pruned},
 }
+# Variants with no default weights: each run must name a checkpoint (a model.pt from save_pruned).
+CHECKPOINT_REQUIRED = {('segmenter', 'pruned')}
 
 
 def load_stage(stage, variant='baseline', *, weights_dir=None, checkpoint=None,

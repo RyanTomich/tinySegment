@@ -14,7 +14,7 @@ python -m models.efficientvit_sam_l0.evaluation.coco run --all-variants
 
 Setup fetches the official COCO 2017 annotations archive, verifies the SHA-256 of the validation instance annotations, and downloads only the selected JPEGs. It reuses existing files and checks that each image decodes at its annotated dimensions. The default data root is `~/.cache/tinysegment/coco`. To use your own copy, pass `--coco-root DIR` to both commands, where `DIR` contains `annotations/instances_val2017.json` and `val2017/`. Scoring works offline.
 
-The default `run` evaluates baseline alone. Repeat `--variant NAME` to compare selected registered variants. Use `--weights-dir DIR` for an alternate model store and `--threads N` to set CPU inference threads (default 1).
+The default `run` evaluates baseline alone. Repeat `--variant NAME` to compare selected registered variants. A variant without default weights, such as `pruned`, needs `--checkpoint pruned=PATH`. `--all-variants` skips it unless that flag is given. To compare several pruned checkpoints at once, use [`pruned/evaluate.py`](../pruned/README.md#evaluation-evaluatepy-run_designpy-sweeppy). Use `--weights-dir DIR` for an alternate model store and `--threads N` to set CPU inference threads (default 1).
 
 | Split | Images | Selection |
 | --- | ---: | --- |

@@ -82,7 +82,8 @@ def run(args, names):
     results = {}
     with torch.inference_mode():
         for name in names:
-            stage = load_stage('segmenter', name, device='cpu', weights_dir=args.weights_dir)
+            stage = load_stage('segmenter', name, device='cpu', weights_dir=args.weights_dir,
+                               checkpoint=getattr(args, 'checkpoints', {}).get(name))
             result = score_segmenter(stage, dataset, name=name)
             result.update(checkpoint_sha256=sha256(stage.checkpoint), metadata=stage.metadata)
             results[name] = result
@@ -104,7 +105,7 @@ def run(args, names):
 
 
 def main():
-    from tinysegment.pipeline import VARIANTS
+    from tinysegment.pipeline import CHECKPOINT_REQUIRED, VARIANTS
 
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest='command', required=True)
@@ -117,6 +118,8 @@ def main():
     variants.add_argument('--variant', action='append', choices=VARIANTS['segmenter'],
                           help='Registered segmenter, repeat to compare (default: baseline)')
     variants.add_argument('--all-variants', action='store_true')
+    evaluate.add_argument('--checkpoint', action='append', default=[], metavar='VARIANT=PATH',
+                          help='Weights for one selected variant, e.g. pruned=runs/pruning/models/NAME/model.pt')
     evaluate.add_argument('--weights-dir', type=Path)
     evaluate.add_argument('--threads', type=int, default=1, help='CPU inference threads (default: 1)')
     args = parser.parse_args()
@@ -128,6 +131,21 @@ def main():
             if args.threads < 1:
                 parser.error('--threads must be positive')
             names = VARIANTS['segmenter'] if args.all_variants else dict.fromkeys(args.variant or ['baseline'])
+            args.checkpoints = {}
+            for item in args.checkpoint:
+                name, separator, path = item.partition('=')
+                if not separator or name not in VARIANTS['segmenter'] or not path:
+                    parser.error(f'--checkpoint expects VARIANT=PATH with a registered variant, got {item!r}')
+                args.checkpoints[name] = Path(path)
+            unused = set(args.checkpoints) - set(names)
+            if unused:
+                parser.error(f'--checkpoint names unselected variants: {sorted(unused)}')
+            missing = [n for n in names if ('segmenter', n) in CHECKPOINT_REQUIRED and n not in args.checkpoints]
+            if missing and not args.all_variants:
+                parser.error(f'{", ".join(missing)} needs --checkpoint {missing[0]}=PATH')
+            for name in missing:
+                print(f'Skipping {name}: pass --checkpoint {name}=PATH to include it')
+            names = [n for n in names if n not in missing]
             run(args, names)
     except (OSError, ValueError, RuntimeError, ImportError) as exc:
         parser.exit(1, f'{exc}\n')
