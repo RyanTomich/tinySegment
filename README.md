@@ -59,6 +59,8 @@ python -m benchmarks.first_mask tests/fixtures/bus.jpg person
 python -m benchmarks.single_object
 ```
 
+To use pruned SAM in the INT8 column, append `--pruned-checkpoint PATH` with the pruned `model.pt` used to build the stage 3 and 4 INT8 programs. Both FP32 controls use the baseline SAM.
+
 The first run downloads missing pinned images and weights and builds missing programs. Prepared runs work offline. Each backend gets one untimed warmup on the first JPEG. Each timed pass then runs six paired rounds on each of three COCO JPEGs, using the prompt `bird` and one CPU thread. The runner checks the boxes and masks after both passes and saves the results when all checks pass. The XNNPACK columns compile YOLO backbone layers 0–9 and the first block of SAM stages 3 and 4. Each request re-encodes the prompt and image.
 
 Each run prints the five stage timings and independent JPEG-to-mask latency, then the path to `outputs/benchmarks/<run>/measurements.csv`. The CSV contains 54 stage-profiled and 54 end-to-end requests in integer nanoseconds. The table reports means and pooled within-image standard deviations in milliseconds. The adjacent `run.json` records the inputs, benchmark source hashes, program hashes, versions and CPU.

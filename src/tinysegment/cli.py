@@ -6,6 +6,7 @@ from pathlib import Path
 
 from PIL import Image, ImageOps
 
+from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT
 from models.storage import setup_weights, sha256, validate_output_path
 from .pipeline import (
     VARIANTS, latest_prompts, load_models, load_stage, render_overlay, run, save_png, segment_image,
@@ -89,10 +90,13 @@ def execute(args):
         from models.yolo_world_v2_small.xnnpack_int8.loader import PROGRAMS, program_dir
         directory = program_dir(args.weights_dir)
         inputs.extend(directory / name for name in ('manifest.json', *PROGRAMS.values()))
-    if (args.command == 'segment' and args.variant == 'int8_stage3_stage4'
-            or args.command == 'run' and args.segmenter_variant == 'int8_stage3_stage4'):
+    segmenter_variant = args.variant if args.command == 'segment' else getattr(args, 'segmenter_variant', None)
+    if segmenter_variant in (INT8_VARIANT, PRUNED_INT8_VARIANT):
         from models.efficientvit_sam_l0.int8_stage3_stage4.loader import program_paths
-        inputs.extend(program_paths(args.segmenter_program_dir, args.weights_dir).values())
+        programs = program_paths(args.segmenter_program_dir, args.weights_dir, variant=segmenter_variant)
+        inputs.extend(programs.values())
+        if segmenter_variant == PRUNED_INT8_VARIANT:
+            inputs.append(programs[3].with_name('manifest.json'))
     args.output = validate_output_path(args.output, weights_dir=args.weights_dir, inputs=inputs)
     if args.command == 'encode-text':
         labels = [p.strip() for p in args.prompts]

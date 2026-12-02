@@ -25,7 +25,7 @@ from PIL import Image, ImageOps
 import torch
 
 from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download, prepare_file
-from models.efficientvit_sam_l0.int8_stage3_stage4 import build as sam_build
+from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT, build as sam_build
 from models.efficientvit_sam_l0.int8_stage3_stage4.calibration import CALIBRATION as SAM_CALIBRATION
 from models.efficientvit_sam_l0.int8_stage3_stage4.loader import RuntimeBlock, program_paths
 from models.storage import MANIFEST, default_weights_dir, setup_weights, sha256, verify_download
@@ -42,6 +42,7 @@ COCO = ROOT / '.runtime/coco'
 CACHE = ROOT / '.runtime/single-object'
 OUTPUT = ROOT / 'outputs/benchmarks'
 MANIFEST_PATH = Path(__file__).with_suffix('.json')
+PRUNED_BACKEND = 'xnnpack_int8_pruned_sam'
 BACKENDS = {
     'pytorch_fp32': 'PyTorch FP32',
     'xnnpack_fp32': 'ExecuTorch/XNNPACK FP32',
@@ -138,13 +139,16 @@ def prepare_detector(calibration, weights):
     return load_stage('detector', 'xnnpack_int8', weights_dir=private_root), manifest
 
 
-def prepare_models(manifest, fixture, versions):
+def prepare_models(manifest, fixture, versions, pruned_checkpoint=None):
     weights = default_weights_dir()
     if any(not (weights / entry['file']).is_file() for entry in MANIFEST.values()):
         setup_weights(weights)
     int8_detector, detector_manifest = prepare_detector(manifest['detector_calibration'], weights)
-    if not all(path.is_file() for path in program_paths().values()):
-        sam_build.build(COCO)
+    variant = PRUNED_INT8_VARIANT if pruned_checkpoint is not None else INT8_VARIANT
+    int8_backend = PRUNED_BACKEND if pruned_checkpoint is not None else 'xnnpack_int8'
+    if not all(path.is_file() for path in program_paths(variant=variant).values()):
+        sam_build.build(COCO, pruned_checkpoint=pruned_checkpoint)
+    int8_sam = load_stage('segmenter', variant, checkpoint=pruned_checkpoint)
 
     text = load_stage('clip')
     detector, sam = load_stage('detector'), load_stage('segmenter')
@@ -159,11 +163,12 @@ def prepare_models(manifest, fixture, versions):
     models = {
         'pytorch_fp32': (text, detector, sam),
         'xnnpack_fp32': (text, fp32_detector, fp32_sam),
-        'xnnpack_int8': (text, int8_detector, load_stage('segmenter', 'int8_stage3_stage4')),
+        int8_backend: (text, int8_detector, int8_sam),
     }
     int8_hashes = {name: item['sha256'] for name, item in detector_manifest['programs'].items()}
-    int8_hashes.update({path.name: sha256(path) for path in program_paths().values()})
-    return models, {'xnnpack_fp32': fp32_hashes, 'xnnpack_int8': int8_hashes}
+    for index, path in program_paths(variant=variant).items():
+        int8_hashes[path.name] = int8_sam.metadata[f'stage{index}_program']['sha256']
+    return models, {'xnnpack_fp32': fp32_hashes, int8_backend: int8_hashes}
 
 
 def validate_fixture(stages, path, labels, bbox_xywh):
@@ -186,9 +191,9 @@ def validate_fixture(stages, path, labels, bbox_xywh):
     return overlap, masks[0]
 
 
-def schedule(images):
+def schedule(images, backends=BACKENDS):
     rng = random.Random(SEED)
-    orders = list(permutations(BACKENDS))
+    orders = list(permutations(backends))
     by_image = {image: rng.sample(orders, ROUNDS) for image in images}
     for index in range(ROUNDS):
         for image in rng.sample(list(images), len(images)):
@@ -200,7 +205,7 @@ def measure(models, paths, labels):
     rows = []
     for mode in ('profile', 'total'):
         print(f'Measuring {mode} pass…', flush=True)
-        for repeat, position, image, backend in schedule(paths):
+        for repeat, position, image, backend in schedule(paths, models):
             ends = [] if mode == 'profile' else None
             stages, path = models[backend], paths[image]
             start = perf_counter_ns()
@@ -249,7 +254,10 @@ def report(csv_path):
         rows = list(csv.DictReader(stream))
     samples = {(r['pass'], r['backend'], r['image_id'], int(r['round'])): r for r in rows}
     images = sorted({key[2] for key in samples})
-    order = list(product(BACKENDS, images, range(1, ROUNDS + 1)))
+    backends = BACKENDS.copy()
+    if any(r['backend'] == PRUNED_BACKEND for r in rows):
+        backends[PRUNED_BACKEND] = backends.pop('xnnpack_int8') + ' + pruned SAM'
+    order = list(product(backends, images, range(1, ROUNDS + 1)))
     expected = {(mode, *key) for mode in ('profile', 'total') for key in order}
     if len(images) != 3 or len(rows) != len(expected) or samples.keys() != expected:
         raise ValueError(f'{csv_path}: expected one row per pass, backend, image and round (108 total)')
@@ -257,11 +265,11 @@ def report(csv_path):
     def milliseconds(mode, column):
         # Axes are backend, image, paired round. Preserve those pairs for the intervals.
         values = [int(samples[mode, *key][column]) for key in order]
-        return np.array(values).reshape(len(BACKENDS), len(images), ROUNDS) / 1e6
+        return np.array(values).reshape(len(backends), len(images), ROUNDS) / 1e6
 
     print('\nResident CPU latency, mean ± pooled within-image SD (ms)\n')
-    print('| Stage | ' + ' | '.join(BACKENDS.values()) + ' |')
-    print('|---|' + '---:|' * len(BACKENDS))
+    print('| Stage | ' + ' | '.join(backends.values()) + ' |')
+    print('|---|' + '---:|' * len(backends))
     totals = milliseconds('total', 'total_ns')
     for column, label in [*STAGES.items(), ('total_ns', 'JPEG to first mask')]:
         values = totals if column == 'total_ns' else milliseconds('profile', column)
@@ -273,7 +281,7 @@ def report(csv_path):
     for image, means in zip(images, totals.mean(axis=2).T, strict=True):
         print(image, ' / '.join(f'{x:.2f}' for x in means))
     print('\nPaired end-to-end differences (ms), approximate 95% t intervals')
-    labels = list(BACKENDS.values())
+    labels = list(backends.values())
     for left, right in combinations(range(len(labels)), 2):
         deltas = (totals[left] - totals[right]).mean(axis=0)
         mean = deltas.mean()
@@ -285,7 +293,10 @@ def report(csv_path):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('--report', type=Path, metavar='CSV', help='print a table from an existing measurements.csv')
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument('--report', type=Path, metavar='CSV', help='print a table from an existing measurements.csv')
+    mode.add_argument('--pruned-checkpoint', type=Path, metavar='PATH',
+                      help='use this pruned SAM checkpoint with INT8 stage 3 and 4 entry blocks')
     args = parser.parse_args()
     if args.report:
         report(args.report)
@@ -301,7 +312,7 @@ def main():
     paths = {Path(entry['file']).stem: prepare_jpeg(entry) for entry in manifest['fixtures']}
     versions = {name: version(name) for name in ('torch', 'torchvision', 'executorch', 'torchao',
                                                   'numpy', 'pillow', 'opencv-python')}
-    models, programs = prepare_models(manifest, next(iter(paths.values())), versions)
+    models, programs = prepare_models(manifest, next(iter(paths.values())), versions, args.pruned_checkpoint)
     rows, checks = run_benchmark(models, paths, manifest)
 
     cpu = platform.processor() or platform.machine()
@@ -317,6 +328,11 @@ def main():
                     first_mask_sha256=sha256(Path(__file__).with_name('first_mask.py')),
                     compiled_modules=['YOLO layers 0–9', 'SAM backbone stage 3 and 4 entry blocks'],
                     checkpoints={stage: entry['sha256'] for stage, entry in MANIFEST.items()}, programs=programs)
+    metadata['int8_segmenter_variant'] = PRUNED_INT8_VARIANT if args.pruned_checkpoint else INT8_VARIANT
+    if args.pruned_checkpoint:
+        pruned_sam = models[PRUNED_BACKEND][2]
+        metadata['checkpoints']['pruned_segmenter'] = pruned_sam.metadata['pruned']['sha256']
+        metadata['pruned_checkpoint_path'] = str(pruned_sam.checkpoint)
     OUTPUT.mkdir(parents=True, exist_ok=True)
     prefix = datetime.now(timezone.utc).strftime('%Y%m%dT%H%M%SZ-')
     directory = Path(mkdtemp(prefix=prefix, dir=OUTPUT))

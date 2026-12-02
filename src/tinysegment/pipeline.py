@@ -1,5 +1,6 @@
 """Model loading, sequential image inference, and the live camera session."""
 from contextlib import contextmanager
+from functools import partial
 from pathlib import Path
 from queue import Empty, Full, Queue, SimpleQueue
 import re
@@ -11,6 +12,7 @@ from PIL import Image, ImageDraw
 
 from models.clip_vit_b32.baseline.loader import load_text_encoder
 from models.efficientvit_sam_l0.baseline.loader import load_segmenter
+from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT
 from models.storage import validate_output_path
 from models.yolo_world_v2_small.baseline.loader import load_detector
 from tinysegment.captions import draw_captions
@@ -36,11 +38,12 @@ def _load_pruned(**options):
 
 VARIANTS = {
     'clip': {'baseline': load_text_encoder},
-    'detector': {'baseline': load_detector},
-    'segmenter': {'baseline': load_segmenter, 'int8_stage3_stage4': _load_int8, 'pruned': _load_pruned},
+    'detector': {'baseline': load_detector, 'xnnpack_int8': _load_detector_xnnpack},
+    'segmenter': {'baseline': load_segmenter, INT8_VARIANT: _load_int8, 'pruned': _load_pruned,
+                  PRUNED_INT8_VARIANT: partial(_load_int8, variant=PRUNED_INT8_VARIANT)},
 }
 # Variants with no default weights: each run must name a checkpoint (a model.pt from save_pruned).
-CHECKPOINT_REQUIRED = {('segmenter', 'pruned')}
+CHECKPOINT_REQUIRED = {('segmenter', 'pruned'), ('segmenter', PRUNED_INT8_VARIANT)}
 
 
 def load_stage(stage, variant='baseline', *, weights_dir=None, checkpoint=None,
@@ -50,8 +53,8 @@ def load_stage(stage, variant='baseline', *, weights_dir=None, checkpoint=None,
         raise ValueError(f'Unknown variant {variant!r} for {stage}. Available: {", ".join(variants)}')
     options = dict(weights_dir=weights_dir, checkpoint=checkpoint, device=device)
     if program_dir is not None:
-        if (stage, variant) != ('segmenter', 'int8_stage3_stage4'):
-            raise ValueError('A program directory requires the int8_stage3_stage4 segmenter')
+        if stage != 'segmenter' or variant not in (INT8_VARIANT, PRUNED_INT8_VARIANT):
+            raise ValueError('A program directory requires a compiled INT8 segmenter')
         options['program_dir'] = program_dir
     return variants[variant](**options)
 
