@@ -13,11 +13,13 @@ class Camera:
         self.error = ''
         self.fps = 0.0
         self._times = deque()
+        self._reader = None
         self._stop = threading.Event()
         self._thread = None
         self._lock = threading.Lock()
 
-    def start(self):
+    def start(self, reader=None):
+        self._reader = reader
         self._thread = threading.Thread(target=self._run, name='demo-camera', daemon=True)
         self._thread.start()
 
@@ -31,6 +33,14 @@ class Camera:
             return None if self.frame is None else self.frame.copy()
 
     def _run(self):
+        if self._reader is not None:
+            while not self._stop.is_set():
+                frame = self._reader()
+                if frame is None or getattr(frame, 'size', 0) == 0:
+                    time.sleep(0.02)
+                    continue
+                self._publish(frame)
+            return
         import cv2
         backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if hasattr(cv2, 'CAP_DSHOW') else (None,)
         camera = None

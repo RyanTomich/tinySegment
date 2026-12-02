@@ -19,8 +19,8 @@ The microphone gate drops quiet audio. Three controls change that gate without a
 
 Head motion uses `ReachyMini.look_at_image` on the mask centroid. That call needs a Reachy daemon already running on localhost, either hardware, MuJoCo, or mockup. This demo does not start the daemon.
 
-- With a daemon connected, the head turns toward the mask. The pixel is scaled from the laptop frame to the robot camera resolution when that resolution is known.
-- With no daemon, the camera, transcript, object, and mask still run. The page keeps a warning that no simulated or real robot is connected, and no look command is sent.
+- When a Reachy daemon is connected, the page shows the robot camera and the head turns toward the mask centroid. The body yaws with the head, which is the SDK default, so the robot swivels to face the object.
+- With no daemon, the page uses the laptop camera and keeps a warning that the head will not move. Start the hardware daemon before `tinysegment demo` when the robot is plugged in over USB: `reachy-mini-daemon`.
 - An empty mask does not move the head.
 
 ## Design decisions
@@ -29,5 +29,5 @@ Head motion uses `ReachyMini.look_at_image` on the mask centroid. That call need
 - The object is a rule, not a language model. It strips a short list of question frames and keeps the span after `my` or `the`. The two example sentences are tested. Longer or unusual phrasing will miss.
 - Speech on the page is the streaming line, not the offline whole-clip benchmark. The benchmark still uses `transcribe_without_streaming`.
 - Segmentation runs when the object changes, not on every frame. A live mask that tracked a moving object would spend a core continuously. That can be added after user testing.
-- The picture is the laptop camera through OpenCV, including when a daemon is connected. The daemon and this page would otherwise fight over one webcam. The head command is separate and is skipped when the daemon is absent.
+- The picture comes from the Reachy camera when the daemon is connected, so the pixel sent to `look_at_image` is in that camera. The laptop camera is only the fallback when no daemon is running.
 - Library thread pools are left at their defaults. Capping Moonshine, PyTorch, and OpenBLAS to one thread each is a later pass for the four-core robot.

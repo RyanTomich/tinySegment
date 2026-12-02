@@ -98,7 +98,7 @@
         <summary>What the steps mean</summary>
         <p><strong>Speech</strong> is written when silence ends an utterance. Detail is the finished line. Audio is how long the microphone gate was open. Speech is how long Moonshine took to close that line. The vision columns stay empty.</p>
         <p><strong>Segment</strong> is written after a new object is sent through CLIP, YOLO-World, and SAM. Detail is the object name. Text is the CLIP prompt encode. Detect+mask is finding boxes and building the mask. Boxes is how many detections came back.</p>
-        <p><strong>Head</strong> is written immediately after that, when the demo asks the robot to face the mask. Detail is the result, such as a pixel or a skipped look. Head is how long that call took. With no daemon connected it returns immediately and the warning stays up.</p>
+        <p><strong>Head</strong> is the move toward the mask. Head start is how long after the call the head joints first move by about half a degree. Head done is how long until that 0.8 s move task finishes, so it includes the wait to start. If the head was already on the target, the two numbers match. With no daemon, or an empty mask, only Head start is filled and it is the time to decide not to move.</p>
       </details>
       <table>
         <thead>
@@ -111,7 +111,8 @@
             <th>Text</th>
             <th>Detect+mask</th>
             <th>Boxes</th>
-            <th>Head</th>
+            <th>Head start</th>
+            <th>Head done</th>
           </tr>
         </thead>
         <tbody id="events"></tbody>
@@ -160,7 +161,7 @@
         for (const [text, suffix] of [
           [event.time, ''], [event.step, ''], [event.detail, ''],
           [event.audio_s, ' s'], [event.speech_ms, ' ms'], [event.text_ms, ' ms'],
-          [event.segment_ms, ' ms'], [event.boxes, ''], [event.head_ms, ' ms'],
+          [event.segment_ms, ' ms'], [event.boxes, ''], [event.head_start_ms, ' ms'], [event.head_done_ms, ' ms'],
         ]) {
           const column = document.createElement('td');
           column.textContent = cell(text, suffix);
