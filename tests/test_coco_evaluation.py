@@ -116,6 +116,10 @@ class ScoringTests(unittest.TestCase):
         baseline = coco.score_segmenter(stage, self.dataset)
         self.assertEqual(stage.boxes, [[0, 1, 2, 3], [0, 1, 32, 33], [32, 1, 128, 97]])
         self.assertEqual(baseline['instance_iou'], {3: 1, 5: 1, 7: 1})
+        report = coco.validate_segmenter(stage, coco_root=self.root, name='prototype')
+        self.assertEqual(report['split'], 'full-held-out')
+        self.assertEqual(report['images'], 1)
+        self.assertEqual(report['variants']['prototype'], baseline)
         masks = np.zeros((3, 110, 140), dtype=bool)
         masks[0, 1, :2] = True
         candidate = Mock(spec=['segment'])

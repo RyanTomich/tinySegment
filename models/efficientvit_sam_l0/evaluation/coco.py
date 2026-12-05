@@ -54,6 +54,19 @@ def score_segmenter(segmenter, dataset, *, name='segmenter'):
     return {'groups': summary, 'instance_iou': instance_ious}
 
 
+def validate_segmenter(segmenter, *, coco_root=None, split='full-held-out', name='segmenter'):
+    """Validate an existing segment(image, boxes) object offline, without looking up its loader."""
+    import torch
+    from models.coco import data_root
+
+    dataset = load_dataset(coco_root or data_root(), split)
+    with torch.inference_mode():
+        result = score_segmenter(segmenter, dataset, name=name)
+    return {'split': dataset.split, 'images': len(dataset.selection),
+            'manifest_sha256': dataset.manifest_sha256, 'annotations_sha256': ANNOTATIONS_SHA256,
+            'variants': {name: result}}
+
+
 def compare_to_baseline(results):
     if 'baseline' in results:
         reference = results['baseline']['groups']
@@ -82,8 +95,12 @@ def run(args, names):
     results = {}
     with torch.inference_mode():
         for name in names:
-            stage = load_stage('segmenter', name, device='cpu', weights_dir=args.weights_dir,
-                               checkpoint=getattr(args, 'checkpoints', {}).get(name))
+            if name == 'fine_tuned' and args.bundle:
+                from models.efficientvit_sam_l0.finetuning import load_bundle
+                stage = load_bundle(args.bundle)
+            else:
+                stage = load_stage('segmenter', name, device='cpu', weights_dir=args.weights_dir,
+                                   checkpoint=getattr(args, 'checkpoints', {}).get(name))
             result = score_segmenter(stage, dataset, name=name)
             result.update(checkpoint_sha256=sha256(stage.checkpoint), metadata=stage.metadata)
             results[name] = result
@@ -120,6 +137,7 @@ def main():
     variants.add_argument('--all-variants', action='store_true')
     evaluate.add_argument('--checkpoint', action='append', default=[], metavar='VARIANT=PATH',
                           help='Weights for one selected variant, e.g. pruned=runs/pruning/models/NAME/model.pt')
+    evaluate.add_argument('--bundle', type=Path, help='Also evaluate a fine-tuned SAM bundle directory')
     evaluate.add_argument('--weights-dir', type=Path)
     evaluate.add_argument('--threads', type=int, default=1, help='CPU inference threads (default: 1)')
     args = parser.parse_args()
@@ -146,6 +164,10 @@ def main():
             for name in missing:
                 print(f'Skipping {name}: pass --checkpoint {name}=PATH to include it')
             names = [n for n in names if n not in missing]
+            if args.bundle:
+                if not args.variant and not args.all_variants:
+                    names = []
+                names.append('fine_tuned')
             run(args, names)
     except (OSError, ValueError, RuntimeError, ImportError) as exc:
         parser.exit(1, f'{exc}\n')
