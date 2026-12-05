@@ -62,7 +62,7 @@ def draw_hist(ax, obs, key, stats):
     ax.tick_params(labelsize=8)
 
 
-def histograms(directory, figures, generated, index):
+def histograms(directory, figures, tables, diagnostics, index):
     stats = read(directory / 'calibration.json')
     with np.load(directory / 'observers.npz') as obs:
         fig, axes = plt.subplots(3, 2, figsize=(7.45, 5.25), layout='constrained')
@@ -71,15 +71,15 @@ def histograms(directory, figures, generated, index):
             ax.set_title(f'{key}   {label}', loc='left', fontsize=10)
         fig.supxlabel('FP32 activation value', fontsize=10)
         fig.supylabel('Observer count per displayed bin (log scale)', fontsize=9)
-        fig.savefig(figures / f'histograms-{index}.pdf')
+        fig.savefig(diagnostics / f'histograms-{index}.pdf')
         plt.close(fig)
         if index == 3:
-            input_example(directory, figures, generated, obs, stats)
+            input_example(directory, figures, diagnostics, obs, stats)
     rows = []
     for key, s in stats.items():
         spans = [f'$[{s[v][0]:.3f},{s[v][1]:.3f}]$' for v in ('observed', 'selected', 'grid')]
         rows.append([f'${key}$', *spans, f'{s["scale"]:.7f}', str(s['zero'])])
-    (generated / f'grids-{index}.tex').write_text(
+    (tables / f'grids-{index}.tex').write_text(
         table('lrrrrr', ['Tensor', 'Observed', 'Selected', 'Representable', '$s$', '$z$'], rows)
     )
 
@@ -150,7 +150,7 @@ def paired_histograms(run, figures):
     plt.close(fig)
 
 
-def input_example(directory, figures, generated, obs, stats):
+def input_example(directory, figures, diagnostics, obs, stats):
     fig, (left, right) = plt.subplots(
         1, 2, figsize=(7.4, 2.8), layout='constrained', gridspec_kw={'width_ratios': [1, 1.6]}
     )
@@ -191,17 +191,17 @@ def input_example(directory, figures, generated, obs, stats):
         ]
         for row in checkpoints
     ]
-    (generated / 'input-progress.tex').write_text(
+    (diagnostics / 'input-progress.tex').write_text(
         table(
             'rrrrr',
             ['Images seen', 'Observed min', 'Observed max', 'Candidate scale', 'Candidate zero'],
             rows,
         )
     )
-    (generated / 'input-example.tex').write_text('\n'.join(lines))
+    (diagnostics / 'input-example.tex').write_text('\n'.join(lines))
 
 
-def weights(run, figures, generated):
+def weights(run, figures, diagnostics):
     fig, axes = plt.subplots(2, 3, figsize=(7.5, 3.1), layout='constrained')
     rows = []
     for row, index in enumerate((3, 4)):
@@ -235,12 +235,12 @@ def weights(run, figures, generated):
     fig.supylabel('Weight scale (log scale)', fontsize=9)
     fig.savefig(figures / 'filter-scales.pdf', dpi=200)
     plt.close(fig)
-    (generated / 'pointwise-weights.tex').write_text(
+    (diagnostics / 'pointwise-weights.tex').write_text(
         table('lrrr', ['Layer', '$W$', "$W'$", r'$\widehat W$'], rows)
     )
 
 
-def worked(directory, generated, index):
+def worked(directory, diagnostics, index):
     graph = read(directory / 'graph.json')
     convolutions = [
         node['xnode_union']
@@ -313,10 +313,10 @@ def worked(directory, generated, index):
             rf'rounding, and adding $z_D={grids["D"]["zero_point"]}$ gives code '
             rf'${int(q["D_q"][8, 8, 0])}$. It decodes to {float(q["D"][8, 8, 0]):.7f}.',
         ]
-        (generated / f'worked-{index}.tex').write_text('\n'.join(lines))
+        (diagnostics / f'worked-{index}.tex').write_text('\n'.join(lines))
 
 
-def execution(run, generated):
+def execution(run, tables):
     stages = [read(run / f'stage{i}/graph.json') for i in (3, 4)]
     names = [
         'Quantize $X$',
@@ -361,14 +361,14 @@ def execution(run, generated):
             size = np.prod(t['dims']) * (4 if dtype == 'FP32' else 1) / 2**20
             sizes.append(f'{size:g}')
         rows.append([str(j + 1), name, dtype, *sizes])
-    (generated / 'execution.tex').write_text(
+    (tables / 'execution.tex').write_text(
         table(
             'rllrr', ['Step', 'Operation', 'Output type', 'Stage 3 MiB', 'Stage 4 MiB'], rows
         )
     )
 
 
-def results(run, generated):
+def results(run, diagnostics):
     data = [read(run / f'stage{i}/results.json') for i in (3, 4)]
     rows = []
     for m, name in [
@@ -425,12 +425,14 @@ def results(run, generated):
         'FP32 values returned by the two programs on the held-out image.'
     )
     for key, value in content.items():
-        (generated / f'{key}.tex').write_text(value)
+        (diagnostics / f'{key}.tex').write_text(value)
 
 
 def render(run, report):
-    figures, generated = report / 'figures', report / 'generated'
-    for directory in (figures, generated):
+    figures = report / 'figures'
+    tables = report / 'tables'
+    diagnostics = run / 'diagnostics'
+    for directory in (figures, tables, diagnostics):
         directory.mkdir(parents=True, exist_ok=True)
     matplotlib.rcParams.update(
         {
@@ -443,13 +445,13 @@ def render(run, report):
         }
     )
     for i in (3, 4):
-        histograms(run / f'stage{i}', figures, generated, i)
-        worked(run / f'stage{i}', generated, i)
+        histograms(run / f'stage{i}', figures, tables, diagnostics, i)
+        worked(run / f'stage{i}', diagnostics, i)
     paired_histograms(run, figures)
-    weights(run, figures, generated)
-    execution(run, generated)
-    results(run, generated)
-    output_maps(run, figures)
+    weights(run, figures, diagnostics)
+    execution(run, tables)
+    results(run, diagnostics)
+    output_maps(run, diagnostics)
     manifest = read(run / 'manifest.json')
     versions = manifest['versions']
     hashes = [
@@ -460,13 +462,13 @@ def render(run, report):
     ]
     names = ['checkpoint', 'trace image', 'stage 3 program', 'stage 4 program']
     identity = ', '.join(f'{name} \\texttt{{{h[:12]}}}' for name, h in zip(names, hashes, strict=True))
-    (generated / 'provenance.tex').write_text(
+    (diagnostics / 'provenance.tex').write_text(
         f'Versions used were PyTorch {versions["torch"]}, torchao {versions["torchao"]}, '
         f'ExecuTorch {versions["executorch"]}. SHA-256 prefixes identify the {identity}.'
     )
 
 
-def output_maps(run, figures):
+def output_maps(run, diagnostics):
     maps = []
     for index in (3, 4):
         directory = run / f'stage{index}'
@@ -479,5 +481,5 @@ def output_maps(run, figures):
         )
         ax.set(xlabel='Output column', ylabel='Output row', title=f'Stage {index}')
     fig.colorbar(im, ax=axes, label='RMS difference across channels', shrink=0.85)
-    fig.savefig(figures / 'output-differences.pdf')
+    fig.savefig(diagnostics / 'output-differences.pdf')
     plt.close(fig)

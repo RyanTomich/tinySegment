@@ -347,7 +347,7 @@ def main():
     parser.add_argument(
         '--run-dir', type=Path, required=True, help='A new directory for full tensors and metadata'
     )
-    parser.add_argument('--report-dir', type=Path, default=Path('reports'))
+    parser.add_argument('--report-dir', type=Path, default=Path('reports/efficientvit-sam-quantization'))
     args = parser.parse_args()
     args.run_dir.mkdir(parents=True, exist_ok=False)
     sam = collect(args.coco_root, args.trace_image, args.run_dir)
