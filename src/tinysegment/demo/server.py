@@ -13,8 +13,8 @@ PORT = 8766
 _CLIENT_GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError)
 
 
-def serve(*, host=HOST, port=PORT, camera=0, weights_dir=None):
-    demo = Demo(camera=camera, weights_dir=weights_dir)
+def serve(*, host=HOST, port=PORT, camera=0, **model_options):
+    demo = Demo(camera=camera, **model_options)
     demo.start()
 
     class Handler(BaseHTTPRequestHandler):

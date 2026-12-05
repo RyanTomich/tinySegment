@@ -18,6 +18,18 @@ from tinysegment.pipeline import load_stage
 
 
 class XnnpackLoaderTests(unittest.TestCase):
+    def test_demo_letterbox_maps_landscape_boxes_back_to_the_camera(self):
+        detector = xnnpack.XnnpackDetector(torch.nn.Linear(1, 1), Path('unused.pt'), 'detector')
+        image = Image.new('RGB', (800, 450))
+        tensor = detector.preprocess(image, (640, 480))
+        self.assertEqual(tuple(tensor.shape), (1, 3, 640, 480))
+        # Resized frame occupies rows 185..454, with 0.6 detector pixels per camera pixel.
+        boxes = torch.tensor([[60, 215, 300, 395, .9, 0], [30, 10, 90, 80, .8, 0]])
+        with patch('ultralytics.utils.nms.non_max_suppression', return_value=[boxes]):
+            result = detector.postprocess(None, tensor.shape[2:], image.size, 1)
+        np.testing.assert_allclose(result['boxes'], [[100, 50, 500, 350]], rtol=1e-6)
+        self.assertEqual(result['class_ids'], [0])
+
     def test_retired_onnx_selector(self):
         with self.assertRaisesRegex(ValueError, 'Available: baseline, xnnpack_int8'):
             load_stage('detector', 'int8')

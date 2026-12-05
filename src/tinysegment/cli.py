@@ -19,6 +19,12 @@ def main(argv=None):
     for name in ['encode-text', 'detect', 'segment', 'run', 'video', 'inspect', 'setup-weights', 'demo']:
         p = sub.add_parser(name)
         p.add_argument('--weights-dir', type=Path)
+        if name in ('run', 'video', 'demo'):
+            for stage, variants in VARIANTS.items():
+                p.add_argument(f'--{stage}-checkpoint', type=Path)
+                p.add_argument(f'--{stage}-variant', choices=variants, default='baseline')
+        if name in ('run', 'video', 'demo', 'segment', 'inspect'):
+            p.add_argument('--segmenter-program-dir', type=Path)
         if name == 'demo':
             p.add_argument('--host', default='127.0.0.1')
             p.add_argument('--port', type=int, default=8766)
@@ -40,14 +46,8 @@ def main(argv=None):
         if name == 'video':
             p.add_argument('prompt', nargs='?', help='Initial prompt for the live camera')
             p.add_argument('--camera', type=int, default=0)
-        if name in ('run', 'video'):
-            for stage, variants in VARIANTS.items():
-                p.add_argument(f'--{stage}-checkpoint', type=Path)
-                p.add_argument(f'--{stage}-variant', choices=variants, default='baseline')
-        else:
+        if name not in ('run', 'video'):
             p.add_argument('--variant', default='baseline')
-        if name in ('run', 'video', 'segment', 'inspect'):
-            p.add_argument('--segmenter-program-dir', type=Path)
         if name == 'detect': p.add_argument('--embeddings', type=Path, required=True)
         if name == 'segment': p.add_argument('--boxes', type=Path, required=True)
         if name in ['detect', 'run', 'video']:
@@ -67,12 +67,17 @@ def execute(args):
     if args.command == 'setup-weights':
         setup_weights(args.weights_dir, speech=args.speech)
         return
-    if args.command == 'demo':
-        from .demo.server import serve
-        serve(host=args.host, port=args.port, camera=args.camera, weights_dir=args.weights_dir)
-        return
-    options = dict(weights_dir=args.weights_dir, device=args.device)
-    if args.command not in ('run', 'video'):
+    options = dict(weights_dir=args.weights_dir, device=getattr(args, 'device', 'cpu'))
+    if args.command in ('run', 'video', 'demo'):
+        model_options = dict(options, clip_checkpoint=args.clip_checkpoint,
+                             detector_checkpoint=args.detector_checkpoint, segmenter_checkpoint=args.segmenter_checkpoint,
+                             clip_variant=args.clip_variant, detector_variant=args.detector_variant,
+                             segmenter_variant=args.segmenter_variant, segmenter_program_dir=args.segmenter_program_dir)
+        if args.command == 'demo':
+            from .demo.server import serve
+            serve(host=args.host, port=args.port, camera=args.camera, **model_options)
+            return
+    else:
         options.update(checkpoint=args.checkpoint, variant=args.variant,
                        program_dir=getattr(args, 'segmenter_program_dir', None))
     if args.command == 'inspect':
@@ -83,10 +88,6 @@ def execute(args):
         return
     import numpy as np
     if args.command in ('run', 'video'):
-        model_options = dict(options, clip_checkpoint=args.clip_checkpoint,
-                             detector_checkpoint=args.detector_checkpoint, segmenter_checkpoint=args.segmenter_checkpoint,
-                             clip_variant=args.clip_variant, detector_variant=args.detector_variant,
-                             segmenter_variant=args.segmenter_variant, segmenter_program_dir=args.segmenter_program_dir)
         inference_options = dict(confidence=args.confidence, iou=args.iou, image_size=args.image_size)
     if args.command == 'video':
         run(args.camera, args.prompt, **model_options, **inference_options)

@@ -9,11 +9,35 @@ python -m pip install reachy_mini
 tinysegment demo
 ```
 
+### Run with the compiled detector and pruned SAM
+
+From the checkout root, activate the Python 3.12 environment containing ExecuTorch 1.6.0,j
+the speech extra and the Reachy Mini SDK. Start the demo on the machine running the Reachy daemon.
+
+```sh
+tinysegment demo --weights-dir models \
+  --detector-variant xnnpack_int8 \
+  --segmenter-variant pruned_int8_stage3_stage4 \
+  --segmenter-checkpoint models/efficientvit_sam_l0/pruned/prune50/best/model.pt
+```
+
+On another machine, copy the current source and these Git-ignored assets from the model checkout.
+Keep the same relative paths. Run `tinysegment setup-weights --weights-dir models --speech` for
+the baseline weights and Moonshine.
+
+- `models/yolo_world_v2_small/xnnpack_int8/artifacts/`
+- `models/efficientvit_sam_l0/pruned_int8_stage3_stage4/artifacts/`
+- `models/efficientvit_sam_l0/pruned/prune50/best/model.pt`
+
+The detector fits the camera frame inside its compiled 640 × 480 (height × width) input and maps
+boxes back to camera coordinates. SAM receives the original frame. For an onboard launch, use
+`ssh -L 8766:127.0.0.1:8766 USER@ROBOT` from the laptop and open `http://127.0.0.1:8766` there.
+
 ## What the page does
 
 The microphone gate drops quiet audio. Three controls change that gate without a restart: level threshold, silence that ends an utterance, and the shortest burst that counts as speech. While the gate is open, Moonshine revises the current line and the page replaces that text. When silence closes the utterance, the finished line is checked for `hey Bob`.
 
-`where are my keys?` and `help me find my keys` both become `keys`. That word is the CLIP prompt. YOLO-World and baseline SAM run on the newest camera frame, once per new object, and the mask is drawn over the image.
+`where are my keys?` and `help me find my keys` both become `keys`. That word is the CLIP prompt. The selected YOLO-World and SAM variants run on the newest camera frame, once per new object, and the mask is drawn over the image.
 
 ## Robot
 

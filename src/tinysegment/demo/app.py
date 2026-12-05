@@ -14,11 +14,13 @@ from tinysegment.pipeline import load_models, render_overlay, segment_image
 
 
 class Demo:
-    def __init__(self, *, camera=0, weights_dir=None):
+    def __init__(self, *, camera=0, weights_dir=None, **model_options):
         self.focus = Focus()
         self.camera = Camera(camera)
         self.speech = Speech(self.focus, self.request_segment, weights_dir, self.log)
-        self.weights_dir = weights_dir
+        self.model_options = dict(weights_dir=weights_dir, **model_options)
+        # The compiled YOLO backbone requires a fixed (height, width) after letterboxing.
+        self.detector_size = (640, 480) if model_options.get('detector_variant') == 'xnnpack_int8' else 640
         self.mask_png = b''
         self.detections = 0
         self.vision_status = 'loading'
@@ -94,7 +96,7 @@ class Demo:
             import warnings
             with warnings.catch_warnings():
                 warnings.filterwarnings('ignore', message='`torch.jit.load` is deprecated')
-                self._models = load_models(weights_dir=self.weights_dir)
+                self._models = load_models(**self.model_options)
             self.vision_status = 'ready'
         except Exception as exc:
             self.vision_status = f'error: {type(exc).__name__}: {exc}'
@@ -133,7 +135,8 @@ class Demo:
                 embedding = text.encode(labels)
                 encode_ms = (time.perf_counter() - started) * 1000
                 started = time.perf_counter()
-                detections, result = segment_image(image, labels, embedding, detector, segmenter)
+                detections, result = segment_image(image, labels, embedding, detector, segmenter,
+                                                   image_size=self.detector_size)
                 segment_ms = (time.perf_counter() - started) * 1000
                 mask = result['combined_mask']
                 overlay = render_overlay(image, detections['boxes'], mask)
