@@ -3,32 +3,23 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import hashlib
 import json
-import math
-import os
 from pathlib import Path
 import shutil
-from tempfile import NamedTemporaryFile, TemporaryFile
-from urllib.request import urlopen
+from tempfile import TemporaryFile
 from zipfile import ZipFile
 
-from PIL import Image
 from tqdm import tqdm
 
+from models.coco import BASE_URL, data_root, download, eligible, prepare_file, read_image
 from models.storage import sha256
 
 DIRECTORY = Path(__file__).resolve().parent
-CACHE = Path.home() / '.cache' / 'tinysegment' / 'coco'
+CACHE = data_root()
 ANNOTATIONS = Path('annotations/instances_val2017.json')
 ANNOTATIONS_SHA256 = 'e8c7f7908f1d7278341fae127d0da654f102f11bd7b21d8aeefa635b8c810b6f'
-BASE_URL = 'https://s3.amazonaws.com/images.cocodataset.org'
 MANIFESTS = {'legacy100': DIRECTORY / 'coco_val2017_100.json',
              'fixed1000': DIRECTORY / 'coco_val2017_1000.json'}
 SPLITS = (*MANIFESTS, 'full-held-out')
-
-
-def eligible(ann):
-    return (not ann['iscrowd'] and ann['area'] > 0 and ann['segmentation']
-            and all(map(math.isfinite, ann['bbox'])) and min(ann['bbox'][2:]) > 0)
 
 
 def held_out_annotations(coco):
@@ -84,44 +75,11 @@ def load_dataset(root=CACHE, split='fixed1000'):
     return Dataset(root, coco, split, selection, digest)
 
 
-def download(url, stream):
-    with urlopen(url, timeout=60) as response:
-        shutil.copyfileobj(response, stream)
-
-
-def prepare_file(path, write, verify):
-    """Publish a verified file atomically, including when setup runs concurrently."""
-    if path.exists():
-        verify(path)
-        return
-    path.parent.mkdir(parents=True, exist_ok=True)
-    # Close the temporary file before verifying it: Windows cannot reopen an open NamedTemporaryFile.
-    with NamedTemporaryFile(dir=path.parent, delete=False) as temp:
-        temporary = Path(temp.name)
-    try:
-        with temporary.open('wb') as stream:
-            write(stream)
-        verify(temporary)
-        try:
-            os.link(temporary, path)
-        except FileExistsError:
-            verify(path)
-    finally:
-        temporary.unlink(missing_ok=True)
-
-
 def download_annotations(destination):
     with TemporaryFile() as archive:
         download(f'{BASE_URL}/annotations/annotations_trainval2017.zip', archive)
         with ZipFile(archive) as bundle, bundle.open(ANNOTATIONS.as_posix()) as source:
             shutil.copyfileobj(source, destination)
-
-
-def read_image(path, info):
-    with Image.open(path) as source:
-        if source.size != (info['width'], info['height']):
-            raise ValueError(f'Unexpected dimensions for COCO image {info["id"]}: {path}')
-        return source.convert('RGB')  # COCO boxes use the stored raster orientation.
 
 
 def setup_dataset(root=CACHE, split='fixed1000'):

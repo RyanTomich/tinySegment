@@ -59,10 +59,11 @@ import random
 
 import numpy as np
 
+from models.coco import TRAIN_ANNOTATIONS_SHA256
+
 MANIFEST_FILE = Path('annotations') / 'calibration_train2017.json'
 ANNOTATION_FILE = Path('annotations') / 'instances_train2017_calib768.json'
 TRAIN_ANNOTATIONS = Path('annotations') / 'instances_train2017.json'
-TRAIN_ANNOTATIONS_SHA256 = '610fce4944abdeb15354cc765333805529359d12d88f2f711393ca586901d01d'
 IMAGE_DIR = 'train2017_subset'
 SEED = 0
 ROLE_COUNTS = {'calib': 512, 'heldout': 256}
@@ -491,7 +492,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     setup = commands.add_parser('setup', help='Fetch and verify the calibration images and annotations')
     setup.add_argument('--coco-root', type=Path, default=None,
-                       help='Data root (default: $COCO_ROOT, else ~/.cache/tinysegment/coco)')
+                       help='Data root (default: $COCO_ROOT, else the shared COCO directory)')
     args = parser.parse_args(argv)
     try:
         root = setup_calibration(args.coco_root)
