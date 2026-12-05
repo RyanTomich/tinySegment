@@ -47,30 +47,29 @@ The detector accepts **640 × 480** and **320 × 256** tensors (height × width 
 
 For an existing custom weights root, move the complete `yolo_world_v2_small/int8/artifacts/xnnpack/` directory to `yolo_world_v2_small/xnnpack_int8/artifacts/`. Both compiled programs and their manifest can be reused directly.
 
-**Time one image and prompt.** From the checkout root, run the baseline on one CPU thread. The JSON output reports individual request times, the median, and p95 in milliseconds after five warmups and 30 measured requests.
+**Profile pipeline latency.** From the checkout root, run one image and prompt with the models loaded on one CPU thread.
 
 ```sh
-python -m benchmarks.first_mask tests/fixtures/bus.jpg person
+python -m benchmarks.latency tests/fixtures/bus.jpg person
 ```
 
-**Compare three CPU backends.** Use the ExecuTorch environment above.
+Each measured request writes one row to a new `outputs/benchmarks/<run>/measurements.csv`. Use `--output PATH` to choose a new file. The command prints its path. Each row records the image, prompt, model variants, detection count, pass, and sample number. The `total` pass times opening the image through returning all masks and their union. The `stages` pass measures image decoding and orientation, CLIP text encoding, YOLO detection, SAM image encoding, and SAM decoding across all boxes. Durations are integer nanoseconds. An empty field means that pass did not measure it. Zero detections produce zero SAM stage timings. Defaults are five warmups and 30 samples per pass. Use `--warmups` and `--samples` to change them.
+
+To profile the demo's compiled models, use the ExecuTorch environment with the programs already built. The detector uses the demo's fixed 640 × 480 input (height × width).
 
 ```sh
-python -m benchmarks.single_object
+python -m benchmarks.latency tests/fixtures/bus.jpg person \
+  --detector-variant xnnpack_int8 --segmenter-variant pruned_int8_stage3_stage4 \
+  --segmenter-checkpoint models/efficientvit_sam_l0/pruned/prune50/best/model.pt
 ```
 
-To use pruned SAM in the INT8 column, append `--pruned-checkpoint PATH` with the pruned `model.pt` used to build the stage 3 and 4 INT8 programs. Both FP32 controls use the baseline SAM.
-
-The first run downloads missing pinned images and weights and builds missing programs. Prepared runs work offline. Each backend gets one untimed warmup on the first JPEG. Each timed pass then runs six paired rounds on each of three COCO JPEGs, using the prompt `bird` and one CPU thread. The runner checks the boxes and masks after both passes and saves the results when all checks pass. The XNNPACK columns compile YOLO backbone layers 0–9 and the first block of SAM stages 3 and 4. Each request re-encodes the prompt and image.
-
-Each run prints the five stage timings and independent JPEG-to-mask latency, then the path to `outputs/benchmarks/<run>/measurements.csv`. The CSV contains 54 stage-profiled and 54 end-to-end requests in integer nanoseconds. The table reports means and pooled within-image standard deviations in milliseconds. The adjacent `run.json` records the inputs, benchmark source hashes, program hashes, versions and CPU.
-
-To regenerate that table, set `CSV` to the printed measurements path. For a historical resident-latency or stage 4 operator table, set `REPORT` to the corresponding research `report.json`.
+**Reproduce the three-backend experiment.** In the ExecuTorch environment, compare PyTorch FP32, XNNPACK FP32, and XNNPACK INT8 on three pinned single-bird JPEGs. Each backend gets one warmup and six measured rounds per image per pass. The first run prepares missing images, weights, and programs. Append `--pruned-checkpoint PATH` to use pruned SAM for INT8.
 
 ```sh
-python -m benchmarks.single_object --report "$CSV"
-python -m benchmarks.report_table "$REPORT"
+python -m benchmarks.experiments.single_object
 ```
+
+Each run writes 108 first-mask requests to `outputs/benchmarks/<run>/measurements.csv` and records the inputs, CPU, software versions and program hashes in the adjacent `run.json`. Use `pass=profile` for the five stage durations and `pass=total` for independent end-to-end latency. The CSV uses integer nanoseconds.
 
 **Use the voice-controlled camera.** In the baseline environment, install Moonshine and start with `person`. Live speech appears in white at the bottom left. The current target stays pinned in cyan at the bottom right. Say “Reachy, bus” to switch targets. Press `q` to quit.
 
@@ -85,7 +84,7 @@ tinysegment video person
 | Location | What lives here |
 | --- | --- |
 | `src/tinysegment/` | CLI, model selection, image pipeline, and live camera loop |
-| `benchmarks/` | First-mask timing, three-backend comparison, and report generation |
+| `benchmarks/` | Pipeline latency profiler and three-backend timing experiment |
 | `models/<family>/baseline/` | Original model source or runtime adapter, loader, and download manifest |
 | `models/<family>/<variant>/` | Experimental model changes, build recipe, and loader |
 

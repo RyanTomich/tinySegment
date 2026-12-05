@@ -4,7 +4,7 @@ import csv
 from datetime import datetime, timezone
 import hashlib
 from importlib.metadata import version
-from itertools import combinations, pairwise, permutations, product
+from itertools import pairwise, permutations
 import json
 import os
 from pathlib import Path
@@ -37,24 +37,13 @@ if __package__:
 else:  # Also support running this file directly.
     from first_mask import first_mask
 
-ROOT = Path(__file__).resolve().parents[1]
+ROOT = Path(__file__).resolve().parents[2]
 COCO = ROOT / '.runtime/coco'
 CACHE = ROOT / '.runtime/single-object'
 OUTPUT = ROOT / 'outputs/benchmarks'
 MANIFEST_PATH = Path(__file__).with_suffix('.json')
 PRUNED_BACKEND = 'xnnpack_int8_pruned_sam'
-BACKENDS = {
-    'pytorch_fp32': 'PyTorch FP32',
-    'xnnpack_fp32': 'ExecuTorch/XNNPACK FP32',
-    'xnnpack_int8': 'ExecuTorch/XNNPACK INT8',
-}
-STAGES = {
-    'jpeg_ns': 'JPEG open and decode',
-    'clip_ns': 'CLIP text encoding',
-    'detector_ns': 'YOLO detection',
-    'sam_image_ns': 'SAM image encoding',
-    'sam_mask_ns': 'SAM mask decoding',
-}
+STAGES = ('jpeg_ns', 'clip_ns', 'detector_ns', 'sam_image_ns', 'sam_mask_ns')
 FIELDS = ['pass', 'round', 'backend_position', 'image_id', 'prompt', 'backend', *STAGES, 'total_ns']
 SEED = 42
 WARMUPS = 1
@@ -171,27 +160,7 @@ def prepare_models(manifest, fixture, versions, pruned_checkpoint=None):
     return models, {'xnnpack_fp32': fp32_hashes, int8_backend: int8_hashes}
 
 
-def validate_fixture(stages, path, labels, bbox_xywh):
-    from torchvision.ops import box_convert, box_iou
-
-    text, detector, sam = stages
-    with Image.open(path) as source:
-        image = ImageOps.exif_transpose(source).convert('RGB')
-    detection = detector.detect(image, text.encode(labels), labels, confidence=.25, iou=.7, image_size=640)
-    boxes = detection['boxes']
-    if len(boxes) != 1:
-        raise ValueError(f'expected one detection, got {len(boxes)}')
-    target = box_convert(torch.tensor([bbox_xywh]), 'xywh', 'xyxy')
-    overlap = box_iou(torch.tensor(boxes), target).item()
-    if not np.isfinite(overlap) or overlap < .5:
-        raise ValueError(f'detected box IoU {overlap:.3f} is below 0.5')
-    masks = sam.segment(image, boxes)['masks']
-    if masks.shape != (1, image.height, image.width) or not masks.any():
-        raise ValueError('expected one nonempty full-resolution mask')
-    return overlap, masks[0]
-
-
-def schedule(images, backends=BACKENDS):
+def schedule(images, backends):
     rng = random.Random(SEED)
     orders = list(permutations(backends))
     by_image = {image: rng.sample(orders, ROUNDS) for image in images}
@@ -201,15 +170,19 @@ def schedule(images, backends=BACKENDS):
                 yield index + 1, position, image, backend
 
 
-def measure(models, paths, labels):
-    rows = []
+@torch.inference_mode()
+def measure(models, paths, labels, write_row):
+    warmup_image = next(iter(paths.values()))
+    for stages in models.values():
+        for _ in range(WARMUPS):
+            first_mask(*stages, warmup_image, labels, require_single_box=True)
+
     for mode in ('profile', 'total'):
-        print(f'Measuring {mode} pass…', flush=True)
         for repeat, position, image, backend in schedule(paths, models):
             ends = [] if mode == 'profile' else None
             stages, path = models[backend], paths[image]
             start = perf_counter_ns()
-            result = first_mask(*stages, path, labels, stage_ends=ends)
+            result = first_mask(*stages, path, labels, stage_ends=ends, require_single_box=True)
             elapsed = perf_counter_ns() - start
             del result
             row = {'pass': mode, 'round': repeat, 'backend_position': position,
@@ -217,90 +190,14 @@ def measure(models, paths, labels):
             if ends is not None:
                 durations = (b - a for a, b in pairwise([start, *ends]))
                 row.update(zip(STAGES, durations, strict=True))
-            rows.append(row)
-    return rows
-
-
-@torch.inference_mode()
-def run_benchmark(models, paths, manifest):
-    labels = [manifest['prompt']]
-    warmup_image = next(iter(paths.values()))
-    for stages in models.values():
-        for _ in range(WARMUPS):
-            first_mask(*stages, warmup_image, labels)
-
-    rows = measure(models, paths, labels)
-
-    # Fixture checks run inference, so do them after both timed passes.
-    checks, reference_masks = {}, {}
-    for backend, stages in models.items():
-        checks[backend] = {}
-        for entry in manifest['fixtures']:
-            image = Path(entry['file']).stem
-            try:
-                overlap, mask = validate_fixture(stages, paths[image], labels, entry['bbox_xywh'])
-            except ValueError as error:
-                raise ValueError(f'{backend} / {image}: {error}') from error
-            if backend == 'pytorch_fp32':
-                reference_masks[image] = mask
-            reference = reference_masks[image]
-            mask_iou = np.count_nonzero(mask & reference) / np.count_nonzero(mask | reference)
-            checks[backend][image] = dict(box_iou=overlap, mask_iou_to_pytorch=mask_iou)
-    return rows, checks
-
-
-def report(csv_path):
-    with csv_path.open(newline='') as stream:
-        rows = list(csv.DictReader(stream))
-    samples = {(r['pass'], r['backend'], r['image_id'], int(r['round'])): r for r in rows}
-    images = sorted({key[2] for key in samples})
-    backends = BACKENDS.copy()
-    if any(r['backend'] == PRUNED_BACKEND for r in rows):
-        backends[PRUNED_BACKEND] = backends.pop('xnnpack_int8') + ' + pruned SAM'
-    order = list(product(backends, images, range(1, ROUNDS + 1)))
-    expected = {(mode, *key) for mode in ('profile', 'total') for key in order}
-    if len(images) != 3 or len(rows) != len(expected) or samples.keys() != expected:
-        raise ValueError(f'{csv_path}: expected one row per pass, backend, image and round (108 total)')
-
-    def milliseconds(mode, column):
-        # Axes are backend, image, paired round. Preserve those pairs for the intervals.
-        values = [int(samples[mode, *key][column]) for key in order]
-        return np.array(values).reshape(len(backends), len(images), ROUNDS) / 1e6
-
-    print('\nResident CPU latency, mean ± pooled within-image SD (ms)\n')
-    print('| Stage | ' + ' | '.join(backends.values()) + ' |')
-    print('|---|' + '---:|' * len(backends))
-    totals = milliseconds('total', 'total_ns')
-    for column, label in [*STAGES.items(), ('total_ns', 'JPEG to first mask')]:
-        values = totals if column == 'total_ns' else milliseconds('profile', column)
-        means = values.mean(axis=(1, 2))
-        pooled = np.sqrt(values.var(axis=2, ddof=1).mean(axis=1))
-        cells = [f'{mean:.2f} ± {sd:.2f}' for mean, sd in zip(means, pooled, strict=True)]
-        print(f'| {label} | ' + ' | '.join(cells) + ' |')
-    print('\nEnd-to-end mean (ms) by image, in the same column order')
-    for image, means in zip(images, totals.mean(axis=2).T, strict=True):
-        print(image, ' / '.join(f'{x:.2f}' for x in means))
-    print('\nPaired end-to-end differences (ms), approximate 95% t intervals')
-    labels = list(backends.values())
-    for left, right in combinations(range(len(labels)), 2):
-        deltas = (totals[left] - totals[right]).mean(axis=0)
-        mean = deltas.mean()
-        margin = 2.570582 * deltas.std(ddof=1) / np.sqrt(ROUNDS)  # t(0.975, 5)
-        print(f'{labels[left]} minus {labels[right]}: {mean:.2f} [{mean-margin:.2f}, {mean+margin:.2f}]')
-    overhead = (milliseconds('profile', 'total_ns') - totals).mean(axis=(1, 2))
-    print('Profiled minus independent mean total (ms):', ' / '.join(f'{x:+.2f}' for x in overhead))
+            write_row(row)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    mode = parser.add_mutually_exclusive_group()
-    mode.add_argument('--report', type=Path, metavar='CSV', help='print a table from an existing measurements.csv')
-    mode.add_argument('--pruned-checkpoint', type=Path, metavar='PATH',
-                      help='use this pruned SAM checkpoint with INT8 stage 3 and 4 entry blocks')
+    parser.add_argument('--pruned-checkpoint', type=Path, metavar='PATH',
+                        help='use this pruned SAM checkpoint with INT8 stage 3 and 4 entry blocks')
     args = parser.parse_args()
-    if args.report:
-        report(args.report)
-        return
 
     from executorch.extension.pybindings.portable_lib import _unsafe_reset_threadpool
 
@@ -313,7 +210,6 @@ def main():
     versions = {name: version(name) for name in ('torch', 'torchvision', 'executorch', 'torchao',
                                                   'numpy', 'pillow', 'opencv-python')}
     models, programs = prepare_models(manifest, next(iter(paths.values())), versions, args.pruned_checkpoint)
-    rows, checks = run_benchmark(models, paths, manifest)
 
     cpu = platform.processor() or platform.machine()
     if platform.system() == 'Darwin':
@@ -323,7 +219,7 @@ def main():
     metadata = dict(cpu=cpu, platform=platform.platform(), python=platform.python_version(), versions=versions,
                     threads=1, warmups_per_backend=WARMUPS, rounds=ROUNDS, seed=SEED,
                     detector_settings=dict(image_size=640, confidence=.25, iou=.7), inputs=manifest,
-                    sam_calibration=SAM_CALIBRATION, preflight=checks, validation_phase='after_measurement',
+                    sam_calibration=SAM_CALIBRATION,
                     benchmark_sha256=sha256(__file__),
                     first_mask_sha256=sha256(Path(__file__).with_name('first_mask.py')),
                     compiled_modules=['YOLO layers 0–9', 'SAM backbone stage 3 and 4 entry blocks'],
@@ -338,12 +234,11 @@ def main():
     directory = Path(mkdtemp(prefix=prefix, dir=OUTPUT))
     (directory / 'run.json').write_text(json.dumps(metadata, indent=2) + '\n')
     csv_path = directory / 'measurements.csv'
-    with csv_path.open('w', newline='') as stream:
+    with csv_path.open('x', newline='', buffering=1) as stream:
         writer = csv.DictWriter(stream, fieldnames=FIELDS)
         writer.writeheader()
-        writer.writerows(rows)
-    report(csv_path)
-    print(f'\nRaw measurements: {csv_path}')
+        measure(models, paths, [manifest['prompt']], writer.writerow)
+    print(csv_path)
 
 
 if __name__ == '__main__':

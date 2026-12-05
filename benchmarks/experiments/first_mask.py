@@ -12,7 +12,7 @@ import torch
 from tinysegment.pipeline import VARIANTS, load_models
 
 
-def first_mask(text, detector, sam, image_path, labels, *, stage_ends=None):
+def first_mask(text, detector, sam, image_path, labels, *, stage_ends=None, require_single_box=False):
     """Optionally append one monotonic timestamp after each of the five stages."""
     with Image.open(image_path) as source:
         image = ImageOps.exif_transpose(source).convert('RGB')
@@ -24,6 +24,8 @@ def first_mask(text, detector, sam, image_path, labels, *, stage_ends=None):
     boxes = detector.detect(image, embeddings, labels, confidence=.25, iou=.7, image_size=640)['boxes']
     if stage_ends is not None:
         stage_ends.append(perf_counter_ns())
+    if require_single_box and len(boxes) != 1:
+        raise ValueError(f'{image_path}: expected one detection, got {len(boxes)}')
     if not boxes:
         raise ValueError('No detections for this image and prompt. First-mask latency is undefined.')
     sam.predictor.set_image(np.asarray(image))

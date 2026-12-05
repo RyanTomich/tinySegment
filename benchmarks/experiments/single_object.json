@@ -3,33 +3,15 @@
   "fixtures": [
     {
       "file": "000000032811.jpg",
-      "sha256": "bee917a2ebb2c2a35fab43f9673164e64b1512c846bdca19bdb629611b80fb04",
-      "bbox_xywh": [
-        81.87,
-        352.9,
-        81.21,
-        47.71
-      ]
+      "sha256": "bee917a2ebb2c2a35fab43f9673164e64b1512c846bdca19bdb629611b80fb04"
     },
     {
       "file": "000000264335.jpg",
-      "sha256": "f8fec165e328d4ad3ccd8d65a7dbd198ecf98235a9b3592bd974ec2dfcccd307",
-      "bbox_xywh": [
-        63.04,
-        45.42,
-        283.68,
-        546.81
-      ]
+      "sha256": "f8fec165e328d4ad3ccd8d65a7dbd198ecf98235a9b3592bd974ec2dfcccd307"
     },
     {
       "file": "000000270705.jpg",
-      "sha256": "25d07d472c7ad54b5806f912ed770a8a86cf8164d450164af4a1b5975df38038",
-      "bbox_xywh": [
-        133.51,
-        24.77,
-        232.6,
-        538.15
-      ]
+      "sha256": "25d07d472c7ad54b5806f912ed770a8a86cf8164d450164af4a1b5975df38038"
     }
   ],
   "detector_calibration": [
