@@ -13,14 +13,7 @@
     .warn { background: #fff4e5; border: 1px solid #e2b56a; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
     .feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .stream { position: relative; }
     img.feed { width: 100%; border-radius: 8px; background: #1c1915; min-height: 180px; display: block; }
-    .hud {
-      position: absolute; top: 8px; left: 8px;
-      background: rgba(0, 0, 0, 0.6); color: #fff;
-      font: 13px/1.2 ui-monospace, Consolas, monospace;
-      padding: 3px 6px; border-radius: 4px;
-    }
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
     .phrase { font-size: 22px; font-weight: 650; margin: 0; }
     .meta, .status { color: var(--muted); font-size: 14px; }
@@ -52,11 +45,8 @@
       <div class="feeds">
         <div>
           <label>Camera</label>
-          <div class="stream">
-            <img id="cam" class="feed" alt="Camera">
-            <span id="fps" class="hud">— fps</span>
-          </div>
-          <div id="camera-status" class="status"></div>
+          <img id="cam" class="feed" src="/camera.mjpg" alt="Camera">
+          <div class="status"><span id="camera-status"></span> · <span id="fps">— fps</span></div>
         </div>
         <div>
           <label>Mask</label>
@@ -121,7 +111,6 @@
   </main>
   <script>
     const warn = document.querySelector('#warn');
-    const cam = document.querySelector('#cam');
     const mask = document.querySelector('#mask');
     let settingsReady = false;
 
@@ -145,7 +134,7 @@
         return row;
       }));
       document.querySelector('#head').textContent = state.robot.head || '';
-      document.querySelector('#fps').textContent = `${Number(state.camera.fps || 0).toFixed(1)} fps`;
+      document.querySelector('#fps').textContent = `${Number(state.camera.fps || 0).toFixed(1)} capture fps`;
       const camera = state.camera.error ? `${state.camera.status}: ${state.camera.error}` : state.camera.status;
       document.querySelector('#camera-status').textContent = camera;
       document.querySelector('#vision-status').textContent =
@@ -195,7 +184,6 @@
       });
     });
 
-    setInterval(() => { cam.src = '/camera.jpg?t=' + Date.now(); }, 500);
     setInterval(() => { mask.src = '/mask.png?t=' + Date.now(); }, 500);
     setInterval(() => { refresh().catch(() => {}); }, 250);
     refresh();
