@@ -4,7 +4,7 @@ TinySegment turns a text prompt and an image into object masks using CLIP, YOLO-
 
 ## Quickstart
 
-The full CPU pipeline defaults to baseline CLIP, the XNNPACK INT8 YOLO detector, and `pruned_int8_stage3_stage4` SAM. Spoken input uses baseline Moonshine. The latency benchmark starts with text. Run the full pipeline in the ExecuTorch environment with both compiled bundles and the matching `efficientvit_sam_l0/pruned/prune50/best/model.pt` under the active weights root. The [deployment guide](src/tinysegment/demo/README.md#run-with-the-compiled-detector-and-pruned-sam) lists the three assets.
+The full CPU pipeline defaults to baseline CLIP, the XNNPACK INT8 YOLO detector, and `pruned_int8_stage3_stage4` SAM. Spoken input uses baseline Moonshine. The latency and cache benchmarks start with text. Run the full pipeline in the ExecuTorch environment with both compiled bundles and the matching `efficientvit_sam_l0/pruned/prune50/best/model.pt` under the active weights root. The [deployment guide](src/tinysegment/demo/README.md#run-with-the-compiled-detector-and-pruned-sam) lists the three assets.
 
 **Start the website.** From the repo root, set up the vision stages and Moonshine speech recognition. The baseline lock is validated on macOS arm64.
 
@@ -27,7 +27,17 @@ Open [the local website](http://127.0.0.1:8766) and say “hey Bob, find my keys
 python -m benchmarks.latency tests/fixtures/bus.jpg person
 ```
 
-Each measured request writes one row to a new `outputs/benchmarks/<run>/measurements.csv`. Use `--output PATH` to choose a new file. The command prints its path. Each row records the image, prompt, model variants, detection count, pass, and sample number. The `total` pass times opening the image through returning all masks and their union. The `stages` pass measures image decoding and orientation, CLIP text encoding, YOLO detection, SAM image encoding, and SAM decoding across all boxes. Durations are integer nanoseconds. An empty field means that pass did not measure it. Zero detections produce zero SAM stage timings. Defaults are five warmups and 30 samples per pass. Use `--warmups` and `--samples` to change them.
+The profiler prints median end-to-end latency over three measured runs and ranks the five stages by median time. Each run starts with resident models and an empty CLIP embedding cache. Use `--samples N` to change the run count and `--warmups N` to change the five untimed warmup runs.
+
+To measure one query across frames, append `--next-image PATH` for each subsequent image in order. For example, with three local images:
+
+```sh
+python -m benchmarks.latency frame1.jpg person --next-image frame2.jpg --next-image frame3.jpg
+```
+
+Use `--next-request IMAGE QUERY` to switch queries within the same run. Each image uses the most recent query until another is supplied. Consecutive identical queries reuse the CLIP embedding. The summary lists each position’s median latency, detection count and cache hits, followed by the median of the per-run summed request times.
+
+Each request writes one CSV row under `outputs/benchmarks/<run>/measurements.csv`. Use `--output PATH` to choose a new file. The independent `total` pass times opening the image through returning all masks and their union. The `stages` pass times image loading, CLIP, YOLO detection, SAM image encoding, and SAM decoding across all boxes. Durations are nanoseconds. A cache hit records zero CLIP time in the stages pass. Zero detections record zero SAM time. Match rows by `sample` (run number) and `image_position` (one-based).
 
 **Run each stage** on the bundled bus image. CLIP encodes `person`, YOLO-World finds matching boxes, and SAM turns those boxes into masks.
 
