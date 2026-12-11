@@ -19,12 +19,14 @@ def make_server(demo, host=HOST, port=PORT):
         def log_message(self, fmt, *args):
             return
 
-        def _send(self, status, body, content_type):
+        def _send(self, status, body, content_type, headers=None):
             try:
                 self.send_response(status)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(body)))
                 self.send_header('Cache-Control', 'no-store')
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
             except _CLIENT_GONE:
@@ -75,10 +77,14 @@ def make_server(demo, host=HOST, port=PORT):
                 self._stream_camera()
                 return
             if path == '/mask.png':
-                if not demo.mask_png:
+                png, version, latency_ms = demo.mask_snapshot()
+                if not png:
                     self._send(204, b'', 'image/png')
                     return
-                self._send(200, demo.mask_png, 'image/png')
+                self._send(200, png, 'image/png', {
+                    'X-Mask-Version': version,
+                    'X-Mask-Latency-Ms': str(latency_ms),
+                })
                 return
             if path == '/api/state':
                 self._json(200, demo.state())
