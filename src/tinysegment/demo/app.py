@@ -12,7 +12,7 @@ from PIL import Image
 from tinysegment.demo.camera import Camera
 from tinysegment.demo.focus import Focus
 from tinysegment.demo.speech import Speech
-from tinysegment.pipeline import load_models, render_overlay, segment_image
+from tinysegment.pipeline import cached_text_encoder, load_models, render_overlay, segment_image
 
 _NO_ROBOT_STATUS = 'No robot detected. Using local camera.'
 
@@ -104,7 +104,8 @@ class Demo:
             import warnings
             with warnings.catch_warnings():
                 warnings.filterwarnings('ignore', message='`torch.jit.load` is deprecated')
-                self._models = load_models(**self.model_options)
+                text, detector, segmenter = load_models(**self.model_options)
+                self._models = cached_text_encoder(text), detector, segmenter
             self.vision_status = 'ready'
         except Exception as exc:
             self.vision_status = f'error: {type(exc).__name__}: {exc}'
@@ -137,10 +138,10 @@ class Demo:
             try:
                 self.vision_status = 'segmenting'
                 image = Image.fromarray(frame[:, :, ::-1].copy())
-                text, detector, segmenter = self._models
+                encode, detector, segmenter = self._models
                 labels = (phrase,)
                 pipeline_start = time.perf_counter()
-                embedding = text.encode(labels)
+                embedding = encode(labels)
                 encoded_at = time.perf_counter()
                 detections, result = segment_image(image, labels, embedding, detector, segmenter,
                                                    image_size=self.detector_size)

@@ -1,5 +1,5 @@
 """Shared stage loading, image inference, and website mask rendering."""
-from functools import partial
+from functools import lru_cache, partial
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -57,6 +57,15 @@ def load_models(*, weights_dir=None, device='cpu', clip_checkpoint=None, detecto
     segmenter = load_stage('segmenter', segmenter_variant, checkpoint=segmenter_checkpoint,
                            program_dir=segmenter_program_dir, **options)
     return text, detector, segmenter
+
+
+def cached_text_encoder(text):
+    """Reuse the last ordered label tuple's embedding for this encoder."""
+    @lru_cache(maxsize=1)
+    def encode(labels):
+        return text.encode(labels)
+
+    return encode
 
 
 def segment_image(image, prompts, embeddings, detector, segmenter, *,

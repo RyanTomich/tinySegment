@@ -43,7 +43,8 @@ class DemoServerTests(unittest.TestCase):
     def test_repeated_spoken_commands_detect_on_successive_frames(self):
         demo = Demo()
         text, detector, sam = Mock(), Mock(), Mock()
-        demo._models = text, detector, sam
+        with patch('tinysegment.demo.app.load_models', return_value=(text, detector, sam)):
+            demo._load_vision()
         detector.detect.return_value = {'boxes': []}
         sam.segment.return_value = {'combined_mask': np.zeros((8, 8), dtype=bool)}
         frames = [np.full((8, 8, 3), value, dtype=np.uint8) for value in (50, 100)]
@@ -81,8 +82,8 @@ class DemoServerTests(unittest.TestCase):
                 patch.object(demo, '_look', record_look),
             ):
                 demo._segment_loop()
-        # Only the 10.4 ms encode and 20.4 ms detection/segmentation interval counts.
-        self.assertEqual([latency for _, _, latency in completed], [31, 31])
+        text.encode.assert_called_once_with(('person',))
+        self.assertEqual([latency for _, _, latency in completed], [31, 20])
         self.assertNotEqual(completed[0][1], completed[1][1])
         self.assertEqual([row['text'] for row in demo.focus.snapshot()['transcripts']], [command, command])
         self.assertEqual([args.args[2] for args in detector.detect.call_args_list], [('person',), ('person',)])
@@ -103,7 +104,8 @@ class DemoServerTests(unittest.TestCase):
         mask = np.zeros(frame.shape[:2], dtype=bool)
         mask[2:11, 1:8] = True
         sam.segment.return_value = {'combined_mask': mask}
-        demo._models = text, detector, sam
+        with patch('tinysegment.demo.app.load_models', return_value=(text, detector, sam)):
+            demo._load_vision()
 
         target = demo.focus.finish('Hey Bob, find my keys')
         self.assertIsNone(demo.state()['vision']['mask_version'])

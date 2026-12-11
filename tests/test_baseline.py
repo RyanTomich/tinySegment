@@ -8,14 +8,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 import numpy as np
 from PIL import Image
 from models.clip_vit_b32.baseline.loader import TextEncoder
 from models.efficientvit_sam_l0.baseline.loader import Segmenter
 from models.storage import checkpoint_path
 from tinysegment.cli import main
-from tinysegment.pipeline import render_overlay, segment_image
+from tinysegment.pipeline import cached_text_encoder, render_overlay, segment_image
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -29,6 +29,16 @@ class Contracts(unittest.TestCase):
     def test_empty_prompt(self):
         stage = object.__new__(TextEncoder)
         with self.assertRaises(ValueError): stage.tokenize([' '])
+
+    def test_text_cache_replaces_previous_query(self):
+        text = Mock()
+        text.encode.side_effect = [object(), object(), object()]
+        encode = cached_text_encoder(text)
+        person = encode(('person',))
+        self.assertIs(encode(('person',)), person)
+        encode(('wrench',))
+        self.assertIsNot(encode(('person',)), person)
+        self.assertEqual(text.encode.call_args_list, [call(('person',)), call(('wrench',)), call(('person',))])
 
     def test_empty_masks_skip_image_encoder(self):
         stage = object.__new__(Segmenter)
