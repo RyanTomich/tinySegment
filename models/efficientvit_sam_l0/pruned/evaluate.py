@@ -1,7 +1,7 @@
 """Score pruned EfficientViT-SAM L0 checkpoints on the shared box-prompted COCO benchmark.
 
 This is a thin layer over ``models.efficientvit_sam_l0.evaluation``: the splits, the dataset checks
-and the scorer (``coco_data.load_dataset`` and ``coco.score_segmenter``) are the benchmark's own, so
+and the scorer (``coco.load_dataset`` and ``coco.score_segmenter``) are the benchmark's own, so
 the numbers are directly comparable with ``python -m models.efficientvit_sam_l0.evaluation.coco run``.
 What this module adds is what that CLI cannot do for an unregistered checkpoint:
 
@@ -30,8 +30,9 @@ import math
 from pathlib import Path
 from tempfile import mkdtemp
 
-from models.efficientvit_sam_l0.evaluation.coco import compare_to_baseline, print_summary, score_segmenter
-from models.efficientvit_sam_l0.evaluation.coco_data import ANNOTATIONS_SHA256, CACHE, SPLITS, load_dataset
+from models.efficientvit_sam_l0.evaluation.coco import (
+    ANNOTATIONS_SHA256, CACHE, SPLITS, compare_to_baseline, load_dataset, print_summary, score_segmenter,
+)
 from models.storage import sha256
 
 ROOT = Path(__file__).resolve().parents[3]

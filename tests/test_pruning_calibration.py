@@ -10,7 +10,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 
-from models.efficientvit_sam_l0.evaluation import coco_data
+from models import coco
 from models.efficientvit_sam_l0.pruned import calibration
 
 
@@ -38,7 +38,7 @@ class SetupTests(unittest.TestCase):
             stream.write(self.jpeg)
 
     def test_setup_from_empty_then_offline_cache(self):
-        with patch.object(coco_data, 'download', side_effect=self.fetch) as download:
+        with patch.object(coco, 'download', side_effect=self.fetch) as download:
             calibration.setup_calibration(self.root)
             self.assertEqual(download.call_count, 5)  # The archive and four images.
             download.reset_mock()
@@ -57,7 +57,7 @@ class SetupTests(unittest.TestCase):
         path = self.root / calibration.TRAIN_ANNOTATIONS
         path.parent.mkdir()
         path.write_bytes(b'{}')
-        with patch.object(coco_data, 'download') as download, \
+        with patch.object(coco, 'download') as download, \
                 self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
             calibration.setup_calibration(self.root)
         download.assert_not_called()

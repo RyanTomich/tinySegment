@@ -14,8 +14,9 @@ from pycocotools.cocoeval import COCOeval
 import torch
 from tqdm import tqdm
 
-from models.efficientvit_sam_l0.evaluation.coco_data import (
-    ANNOTATIONS_SHA256, CACHE, SPLITS, load_dataset, read_image,
+from models.coco import read_image
+from models.efficientvit_sam_l0.evaluation.coco import (
+    ANNOTATIONS_SHA256, CACHE, SPLITS, load_dataset,
 )
 from models.storage import sha256
 from models.yolo_world_v2_small.xnnpack_int8.loader import program_dir, read_manifest

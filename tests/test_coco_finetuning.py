@@ -54,7 +54,7 @@ class BundleTests(unittest.TestCase):
     def test_one_training_image_to_generic_validation(self):
         from argparse import Namespace
         from PIL import Image
-        from models.efficientvit_sam_l0.evaluation import coco as evaluation, coco_data
+        from models.efficientvit_sam_l0.evaluation import coco as evaluation
         from models.efficientvit_sam_l0.finetuning import load_bundle, train
 
         # Exercise both train and val code paths with distinct synthetic image IDs.
@@ -80,7 +80,7 @@ class BundleTests(unittest.TestCase):
                 train.train(args)
             stage = load_bundle(args.output / 'bundle')
             digest = coco.sha256(root / 'annotations/instances_val2017.json')
-            with patch.object(coco_data, 'ANNOTATIONS_SHA256', digest):
+            with patch.object(evaluation, 'ANNOTATIONS_SHA256', digest):
                 report = evaluation.validate_segmenter(stage, coco_root=root)
             self.assertEqual(report['variants']['segmenter']['groups']['all']['instances'], 1)
             self.assertTrue((args.output / 'progress.pt').is_file())

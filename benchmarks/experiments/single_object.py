@@ -24,7 +24,7 @@ import numpy as np
 from PIL import Image, ImageOps
 import torch
 
-from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download, prepare_file
+from models.coco import BASE_URL, download, prepare_file
 from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT, build as sam_build
 from models.efficientvit_sam_l0.int8_stage3_stage4.calibration import CALIBRATION as SAM_CALIBRATION
 from models.efficientvit_sam_l0.int8_stage3_stage4.loader import RuntimeBlock, program_paths

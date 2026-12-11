@@ -11,13 +11,13 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
-from models.efficientvit_sam_l0.evaluation import coco, coco_data
+from models.efficientvit_sam_l0.evaluation import coco
 
 
 class SplitTests(unittest.TestCase):
     def test_pinned_manifests(self):
         def read(name):
-            return json.loads(coco_data.MANIFESTS[name].read_text())
+            return json.loads(coco.MANIFESTS[name].read_text())
 
         legacy, fixed = read('legacy100'), read('fixed1000')
         self.assertEqual((len(legacy), sum(map(len, legacy.values()))), (100, 742))
@@ -26,7 +26,7 @@ class SplitTests(unittest.TestCase):
         ids = [i for values in fixed.values() for i in values]
         self.assertEqual(len(ids), 7585)
         self.assertEqual(len(ids), len(set(ids)))
-        calibration = coco_data.DIRECTORY.parent / 'int8_stage3_stage4' / 'calibration.json'
+        calibration = coco.DIRECTORY.parent / 'int8_stage3_stage4' / 'calibration.json'
         excluded = {int(Path(name).stem) for name in json.loads(calibration.read_text())}
         self.assertTrue(excluded.isdisjoint(map(int, fixed)))
 
@@ -70,12 +70,12 @@ class SplitTests(unittest.TestCase):
                 raise OSError('connection dropped')
 
             with self.assertRaisesRegex(OSError, 'connection dropped'):
-                coco_data.prepare_file(path, interrupted, Mock())
+                coco.prepare_file(path, interrupted, Mock())
             self.assertEqual(list(path.parent.iterdir()), [])
             def verify(file):
                 self.assertEqual(file.read_bytes(), b'complete')
 
-            coco_data.prepare_file(path, lambda stream: stream.write(b'complete'), verify)
+            coco.prepare_file(path, lambda stream: stream.write(b'complete'), verify)
             self.assertEqual(path.read_bytes(), b'complete')
 
 
@@ -94,14 +94,14 @@ class ScoringTests(unittest.TestCase):
                          'segmentation': [[x, 1, x + side, 1, x + side, 1 + side, x, 1 + side]]})
         self.annotation_bytes = json.dumps({'images': [self.info], 'annotations': anns,
                                             'categories': [{'id': 1, 'name': 'box'}]}).encode()
-        annotation_path = self.root / coco_data.ANNOTATIONS
+        annotation_path = self.root / coco.ANNOTATIONS
         annotation_path.parent.mkdir()
         annotation_path.write_bytes(self.annotation_bytes)
         self.jpeg = self.root / 'val2017' / self.info['file_name']
         self.jpeg.parent.mkdir()
         Image.new('RGB', (140, 110)).save(self.jpeg)
-        self.enterContext(patch.object(coco_data, 'ANNOTATIONS_SHA256', sha256(self.annotation_bytes).hexdigest()))
-        self.dataset = coco_data.load_dataset(self.root, 'full-held-out')
+        self.enterContext(patch.object(coco, 'ANNOTATIONS_SHA256', sha256(self.annotation_bytes).hexdigest()))
+        self.dataset = coco.load_dataset(self.root, 'full-held-out')
 
     def test_segment_only_prototype_and_paired_deltas(self):
         class Boxes:
@@ -148,20 +148,20 @@ class ScoringTests(unittest.TestCase):
         def fetch(url, stream):
             if url.endswith('.zip'):
                 with ZipFile(stream, 'w') as archive:
-                    archive.writestr(str(coco_data.ANNOTATIONS), self.annotation_bytes)
+                    archive.writestr(str(coco.ANNOTATIONS), self.annotation_bytes)
             else:
                 self.assertTrue(url.endswith('/val2017/42.jpg'))
                 stream.write(jpeg)
 
         root = self.root / 'new'
-        with patch.object(coco_data, 'download', side_effect=fetch) as download:
-            coco_data.setup_dataset(root, 'full-held-out')
+        with patch.object(coco, 'download', side_effect=fetch) as download:
+            coco.setup_dataset(root, 'full-held-out')
             self.assertEqual(download.call_count, 2)
             download.reset_mock()
-            coco_data.setup_dataset(root, 'full-held-out')
+            coco.setup_dataset(root, 'full-held-out')
             download.assert_not_called()
 
     def test_reject_annotation_change_before_scoring(self):
-        (self.root / coco_data.ANNOTATIONS).write_bytes(b'{}')
+        (self.root / coco.ANNOTATIONS).write_bytes(b'{}')
         with self.assertRaisesRegex(ValueError, 'SHA-256 mismatch'):
-            coco_data.load_dataset(self.root, 'full-held-out')
+            coco.load_dataset(self.root, 'full-held-out')

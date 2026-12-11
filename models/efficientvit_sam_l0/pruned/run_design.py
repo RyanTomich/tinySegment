@@ -38,7 +38,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from models.efficientvit_sam_l0.evaluation.coco_data import SPLITS
+from models.efficientvit_sam_l0.evaluation.coco import SPLITS
 from models.efficientvit_sam_l0.pruned.evaluate import BASELINE, eval_dir
 
 ROOT = Path(__file__).resolve().parents[3]
