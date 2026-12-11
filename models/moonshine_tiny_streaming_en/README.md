@@ -17,7 +17,7 @@ python models/moonshine_tiny_streaming_en/test_interactive.py
 
 On Windows the interpreter is `.venv\Scripts\python.exe`. The script resolves `baseline/artifacts` next to itself, so the working directory does not matter.
 
-The current line redraws in place about ten times a second while you speak. A finished line prints when the segment ends. Press Enter to stop. This uses the default microphone only. `tinysegment video` is the camera session, and it also loads CLIP, YOLO-World, and SAM.
+The current line redraws in place about ten times a second while you speak. A finished line prints when the segment ends. Press Enter to stop. This uses the default microphone only. Launch `tinysegment demo` for the website with speech, camera, and segmentation.
 
 ## Offline benchmark
 

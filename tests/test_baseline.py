@@ -8,14 +8,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 import numpy as np
-from PIL import Image, ImageOps
+from PIL import Image
 from models.clip_vit_b32.baseline.loader import TextEncoder
 from models.efficientvit_sam_l0.baseline.loader import Segmenter
 from models.storage import checkpoint_path
 from tinysegment.cli import main
-from tinysegment.pipeline import render_overlay
+from tinysegment.pipeline import render_overlay, segment_image
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -40,6 +40,18 @@ class Contracts(unittest.TestCase):
         stage = object.__new__(Segmenter)
         for boxes in [[[1,2,0,4]], [[0,0,float('nan'),4]], [1,2,3,4]]:
             with self.assertRaises(ValueError): stage.segment(Image.new('RGB',(10,10)), boxes)
+
+    def test_segmenter_receives_clean_image_and_boxes_in_detection_order(self):
+        image = Image.new('RGB', (10, 10))
+        boxes = [[1, 2, 5, 8], [0, 0, 3, 4]]
+        detector, segmenter = Mock(), Mock()
+        embeddings = object()
+        detector.detect.return_value = {'boxes': boxes}
+        result = segment_image(image, ('bus',), embeddings, detector, segmenter)
+        detector.detect.assert_called_once_with(image, embeddings, ('bus',), .25, .7, 640)
+        segmenter.segment.assert_called_once_with(image, boxes)
+        self.assertEqual(result, (detector.detect.return_value, segmenter.segment.return_value))
+        self.assertFalse(np.asarray(image).any())
 
     def test_no_detections_overlay(self):
         image = Image.new('RGB',(13,17),(12,34,56))
@@ -96,13 +108,13 @@ for name in ('clip', 'ultralytics', 'efficientvit', 'segment_anything'):
 
 @unittest.skipUnless(os.environ.get('TINYSEGMENT_INTEGRATION') == '1', 'set TINYSEGMENT_INTEGRATION=1 for real checkpoints')
 class Integration(unittest.TestCase):
-    def cli(self, *args, expected=0, input_text=None):
+    def cli(self, *args, expected=0):
         environment = dict(os.environ, YOLO_CONFIG_DIR=str(ROOT/'.runtime/tests'), MPLCONFIGDIR=str(ROOT/'.runtime/matplotlib'))
-        result = subprocess.run([sys.executable, '-c', ISOLATED, str(ROOT), *map(str,args)], cwd=tempfile.gettempdir(), env=environment, input=input_text, capture_output=True, text=True, timeout=180)
+        result = subprocess.run([sys.executable, '-c', ISOLATED, str(ROOT), *map(str,args)], cwd=tempfile.gettempdir(), env=environment, capture_output=True, text=True, timeout=180)
         self.assertEqual(result.returncode, expected, result.stdout+'\n'+result.stderr)
         return result
 
-    def test_independent_stages_and_pipeline(self):
+    def test_independent_stages(self):
         image = ROOT/'tests/fixtures/bus.jpg'
         with tempfile.TemporaryDirectory() as directory:
             out=Path(directory)
@@ -117,21 +129,6 @@ class Integration(unittest.TestCase):
             with np.load(out/'masks.npz') as masks:
                 self.assertEqual(masks['masks'].shape,(len(detections['boxes']),1080,810))
                 self.assertTrue(masks['combined_mask'].any())
-            for flag in [[],['--legacy-marked-input']]:
-                self.cli('run',image,'person','--output',out/'overlay.png',*flag)
-                with Image.open(out/'overlay.png') as overlay:
-                    self.assertEqual((overlay.size, overlay.mode), ((810, 1080), 'RGBA'))
-                    self.assertLess(overlay.getchannel('A').getextrema()[0], 255)
-            self.cli('run', image, '--stream', '--output', out/'mask.png', input_text='person\n')
-            with Image.open(out/'mask.png') as mask:
-                self.assertEqual((mask.size, mask.mode), ((810, 1080), '1'))
-                self.assertEqual(np.unique(mask).tolist(), [False, True])
-            self.cli('run',image,'person','--confidence','1','--output',out/'empty.png')
-            with Image.open(out/'empty.png') as empty, Image.open(image) as original:
-                np.testing.assert_array_equal(np.asarray(empty), np.asarray(ImageOps.exif_transpose(original).convert('RGBA')))
-            self.cli('run',image,' ','--output',out/'invalid.png',expected=2)
-            self.cli('run',image,'person','--output',image,expected=2)
-            self.cli('run',out/'missing.jpg','person','--output',out/'invalid.png',expected=2)
             bad=out/'bad.pt'; bad.write_bytes(b'not a checkpoint')
             for model in ['clip','detector','segmenter']:
                 self.cli('inspect',model,'--checkpoint',bad,expected=2)

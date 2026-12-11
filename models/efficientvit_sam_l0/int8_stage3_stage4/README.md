@@ -18,7 +18,7 @@ python -m models.efficientvit_sam_l0.int8_stage3_stage4.build
 The build prints the variant’s local `artifacts/` directory after both exports succeed. The loader discovers both programs there. If you keep an older build in a custom weights directory, move its `int8_stage3_stage4/` folder beside `baseline/` or pass its existing `artifacts/` path to `--segmenter-program-dir`.
 
 ```sh
-tinysegment run tests/fixtures/bus.jpg person --segmenter-variant int8_stage3_stage4 --output outputs/int8.png
+python -m benchmarks.latency tests/fixtures/bus.jpg person --segmenter-variant int8_stage3_stage4
 ```
 
 ```python

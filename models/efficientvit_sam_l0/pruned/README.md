@@ -70,8 +70,8 @@ The pipeline registers the variant as `pruned`:
 ```sh
 tinysegment segment tests/fixtures/bus.jpg --boxes outputs/boxes.json \
   --variant pruned --checkpoint runs/pruning/models/<name>/model.pt --output outputs/pruned.npz
-tinysegment run tests/fixtures/bus.jpg person --segmenter-variant pruned \
-  --segmenter-checkpoint runs/pruning/models/<name>/model.pt --output outputs/pruned.png
+python -m benchmarks.latency tests/fixtures/bus.jpg person --segmenter-variant pruned \
+  --segmenter-checkpoint runs/pruning/models/<name>/model.pt
 ```
 
 ## Example
