@@ -15,12 +15,24 @@ from models.clip_vit_b32.baseline.loader import TextEncoder
 from models.efficientvit_sam_l0.baseline.loader import Segmenter
 from models.storage import checkpoint_path
 from tinysegment.cli import main
-from tinysegment.pipeline import cached_text_encoder, render_overlay, segment_image
+from tinysegment.pipeline import cached_text_encoder, load_models, render_overlay, segment_image
 
 ROOT = Path(__file__).resolve().parents[1]
 
 
 class Contracts(unittest.TestCase):
+    def test_full_pipeline_default_models_and_checkpoint_overrides(self):
+        root = Path('/example/weights')
+        with patch('tinysegment.pipeline.load_stage') as load:
+            load_models(weights_dir=root)
+            self.assertEqual([c.args for c in load.call_args_list],
+                             [('clip', 'baseline'), ('detector', 'xnnpack_int8'), ('segmenter', 'pruned_int8_stage3_stage4')])
+            self.assertEqual(load.call_args.kwargs['checkpoint'], root / 'efficientvit_sam_l0/pruned/prune50/best/model.pt')
+            load_models(segmenter_checkpoint='custom.pt')
+            self.assertEqual(load.call_args.kwargs['checkpoint'], 'custom.pt')
+            load_models(segmenter_variant='baseline')
+            self.assertIsNone(load.call_args.kwargs['checkpoint'])
+
     def test_missing_weights(self):
         with tempfile.TemporaryDirectory() as directory:
             with self.assertRaisesRegex(FileNotFoundError, 'setup-weights'):

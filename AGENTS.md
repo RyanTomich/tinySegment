@@ -21,7 +21,7 @@ The restore script verifies the pinned Ultralytics source, downloading it if mis
 
 ## 1. Run the website or benchmark a local image
 
-For live operation, install the speech extra, download its weights, and launch the website.
+For full-pipeline inference, use the ExecuTorch environment and provision the XNNPACK detector programs, pruned SAM programs, and prune50 checkpoint listed in the demo guide. For live operation, install the speech extra, download its weights, and launch the website.
 
 ```sh
 python -m pip install --no-build-isolation -e '.[speech]'
@@ -122,9 +122,9 @@ with np.load("outputs/baseline.npz") as baseline:
 
 ## 5. Integrate a variant into the pipeline
 
-1. In `src/tinysegment/pipeline.py`, map the variant name to its loader under the matching stage in `VARIANTS`. Follow `_load_int8` to defer optional imports until selection. Keep `baseline` as the default for each stage.
+1. In `src/tinysegment/pipeline.py`, map the variant name to its loader under the matching stage in `VARIANTS`. Follow `_load_int8` to defer optional imports until selection. Keep standalone stage defaults independent of the full-pipeline defaults in `PIPELINE_VARIANTS`.
 2. The website launcher and the latency benchmark read this registry. Standalone commands and `inspect` pass `--variant NAME` to `load_stage()`. Full-pipeline flags are `--clip-variant`, `--detector-variant`, and `--segmenter-variant`. If a new variant needs an explicit program directory, update the INT8-specific check in `load_stage()` and the program input paths passed to `validate_output_path()` in `cli.py`.
-3. Exercise the standalone stage first, then select it in the full pipeline. With the supplied INT8 variant this leaves CLIP and YOLO on their baselines.
+3. Exercise the standalone stage first, then select it in the full pipeline. This example selects the unpruned INT8 SAM while keeping the default CLIP and XNNPACK detector.
 
 ```sh
 python -m benchmarks.latency tests/fixtures/bus.jpg person \

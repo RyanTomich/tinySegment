@@ -23,8 +23,6 @@ class Demo:
         self.camera = Camera(camera)
         self.speech = Speech(self.focus, self.request_segment, weights_dir, self.log)
         self.model_options = dict(weights_dir=weights_dir, **model_options)
-        # The compiled YOLO backbone requires a fixed (height, width) after letterboxing.
-        self.detector_size = (640, 480) if model_options.get('detector_variant') == 'xnnpack_int8' else 640
         self.mask_png = b''
         self.mask_version = None
         self.mask_latency_ms = None
@@ -143,8 +141,7 @@ class Demo:
                 pipeline_start = time.perf_counter()
                 embedding = encode(labels)
                 encoded_at = time.perf_counter()
-                detections, result = segment_image(image, labels, embedding, detector, segmenter,
-                                                   image_size=self.detector_size)
+                detections, result = segment_image(image, labels, embedding, detector, segmenter)
                 mask_ready_at = time.perf_counter()
                 encode_ms = (encoded_at - pipeline_start) * 1000
                 segment_ms = (mask_ready_at - encoded_at) * 1000

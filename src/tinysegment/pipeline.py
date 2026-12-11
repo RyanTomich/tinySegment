@@ -1,5 +1,6 @@
 """Shared stage loading, image inference, and website mask rendering."""
 from functools import lru_cache, partial
+from pathlib import Path
 
 import numpy as np
 from PIL import Image, ImageDraw
@@ -7,6 +8,7 @@ from PIL import Image, ImageDraw
 from models.clip_vit_b32.baseline.loader import load_text_encoder
 from models.efficientvit_sam_l0.baseline.loader import load_segmenter
 from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT
+from models.storage import default_weights_dir
 from models.yolo_world_v2_small.baseline.loader import load_detector
 
 
@@ -31,8 +33,14 @@ VARIANTS = {
     'segmenter': {'baseline': load_segmenter, INT8_VARIANT: _load_int8, 'pruned': _load_pruned,
                   PRUNED_INT8_VARIANT: partial(_load_int8, variant=PRUNED_INT8_VARIANT)},
 }
-# Variants with no default weights: each run must name a checkpoint (a model.pt from save_pruned).
+PIPELINE_VARIANTS = {'clip': 'baseline', 'detector': 'xnnpack_int8', 'segmenter': PRUNED_INT8_VARIANT}
+# Standalone stage loaders require an explicit checkpoint for these variants.
 CHECKPOINT_REQUIRED = {('segmenter', 'pruned'), ('segmenter', PRUNED_INT8_VARIANT)}
+
+
+def default_pruned_checkpoint(weights_dir=None):
+    return Path(weights_dir or default_weights_dir()).expanduser() / 'efficientvit_sam_l0/pruned/prune50/best/model.pt'
+
 
 
 def load_stage(stage, variant='baseline', *, weights_dir=None, checkpoint=None,
@@ -49,9 +57,12 @@ def load_stage(stage, variant='baseline', *, weights_dir=None, checkpoint=None,
 
 
 def load_models(*, weights_dir=None, device='cpu', clip_checkpoint=None, detector_checkpoint=None,
-                segmenter_checkpoint=None, clip_variant='baseline', detector_variant='baseline',
-                segmenter_variant='baseline', segmenter_program_dir=None):
+                segmenter_checkpoint=None, clip_variant=PIPELINE_VARIANTS['clip'],
+                detector_variant=PIPELINE_VARIANTS['detector'], segmenter_variant=PIPELINE_VARIANTS['segmenter'],
+                segmenter_program_dir=None):
     options = dict(weights_dir=weights_dir, device=device)
+    if segmenter_variant == PRUNED_INT8_VARIANT and segmenter_checkpoint is None:
+        segmenter_checkpoint = default_pruned_checkpoint(weights_dir)
     text = load_stage('clip', clip_variant, checkpoint=clip_checkpoint, **options)
     detector = load_stage('detector', detector_variant, checkpoint=detector_checkpoint, **options)
     segmenter = load_stage('segmenter', segmenter_variant, checkpoint=segmenter_checkpoint,
@@ -69,8 +80,10 @@ def cached_text_encoder(text):
 
 
 def segment_image(image, prompts, embeddings, detector, segmenter, *,
-                  confidence=.25, iou=.7, image_size=640):
+                  confidence=.25, iou=.7, image_size=None):
     """Detect prompted objects and segment their boxes in detection order."""
+    if image_size is None:
+        image_size = (640, 480) if getattr(detector, 'metadata', {}).get('variant') == 'xnnpack_int8' else 640
     detections = detector.detect(image, embeddings, prompts, confidence, iou, image_size)
     return detections, segmenter.segment(image, detections['boxes'])
 

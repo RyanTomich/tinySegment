@@ -19,7 +19,7 @@ import torch
 
 from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT
 from models.storage import validate_output_path
-from tinysegment.pipeline import VARIANTS, load_models, segment_image
+from tinysegment.pipeline import PIPELINE_VARIANTS, VARIANTS, load_models, segment_image
 
 STAGES = ('image_ns', 'clip_ns', 'detector_ns', 'sam_image_ns', 'sam_mask_ns')
 
@@ -81,7 +81,7 @@ def main(argv=None):
     parser.add_argument('--weights-dir', type=Path)
     parser.add_argument('--segmenter-program-dir', type=Path)
     for stage, variants in VARIANTS.items():
-        parser.add_argument(f'--{stage}-variant', choices=variants, default='baseline')
+        parser.add_argument(f'--{stage}-variant', choices=variants, default=PIPELINE_VARIANTS[stage])
         parser.add_argument(f'--{stage}-checkpoint', type=Path)
     args = parser.parse_args(argv)
     if args.warmups < 0 or args.samples < 1 or not args.prompt.strip():
@@ -112,7 +112,7 @@ def main(argv=None):
     with path.open('x', newline='', buffering=1) as stream:
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
-        profile(models, args.image, context['prompt'], image_size=(640, 480) if compiled_detector else 640,
+        profile(models, args.image, context['prompt'], image_size=None,
                 warmups=args.warmups, samples=args.samples, write_row=lambda row: writer.writerow(context | row))
     print(path)
 

@@ -7,7 +7,7 @@ from PIL import Image, ImageOps
 
 from models.efficientvit_sam_l0.int8_stage3_stage4 import INT8_VARIANT, PRUNED_INT8_VARIANT
 from models.storage import setup_weights, sha256, validate_output_path
-from .pipeline import VARIANTS, load_stage
+from .pipeline import PIPELINE_VARIANTS, VARIANTS, load_stage
 
 
 def main(argv=None):
@@ -21,7 +21,7 @@ def main(argv=None):
         if name == 'demo':
             for stage, variants in VARIANTS.items():
                 p.add_argument(f'--{stage}-checkpoint', type=Path)
-                p.add_argument(f'--{stage}-variant', choices=variants, default='baseline')
+                p.add_argument(f'--{stage}-variant', choices=variants, default=PIPELINE_VARIANTS[stage])
             p.add_argument('--host', default='127.0.0.1')
             p.add_argument('--port', type=int, default=8766)
             p.add_argument('--camera', type=int, default=0)

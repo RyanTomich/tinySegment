@@ -12,16 +12,10 @@ For an existing run, read the supplied data file directly. For a new run, use th
 Use the all-mask profiler for a user-supplied image and prompt, or for ordinary requests about pipeline latency. Each request opens and orients the image, encodes the prompt, detects boxes, and returns all full-resolution masks and their union. [Profiler](../../../benchmarks/latency.py)
 
 ```sh
-.venv/bin/python -m benchmarks.latency tests/fixtures/bus.jpg person
+.runtime/stage4-env/bin/python -m benchmarks.latency tests/fixtures/bus.jpg person
 ```
 
-Use `--warmups` and `--samples` to change the defaults of five warmups and 30 samples per pass. Use `--output PATH` for a new CSV at a chosen path. Otherwise the runner prints a fresh `outputs/benchmarks/latency-*/measurements.csv` path. For compiled variants use the ExecuTorch environment with the required programs already built. For example, to profile the demo configuration:
-
-```sh
-.runtime/stage4-env/bin/python -m benchmarks.latency tests/fixtures/bus.jpg person \
-  --detector-variant xnnpack_int8 --segmenter-variant pruned_int8_stage3_stage4 \
-  --segmenter-checkpoint models/efficientvit_sam_l0/pruned/prune50/best/model.pt
-```
+Use `--warmups` and `--samples` to change the defaults of five warmups and 30 samples per pass. Use `--output PATH` for a new CSV at a chosen path. Otherwise the runner prints a fresh `outputs/benchmarks/latency-*/measurements.csv` path. The defaults are baseline CLIP, the XNNPACK INT8 detector and prune50 SAM with INT8 stage 3 and 4 entry blocks. Text inputs skip speech recognition. Select `--detector-variant baseline --segmenter-variant baseline` for a baseline-only run.
 
 - Read `total_ns` from `pass=total` for end-to-end latency.
 - Read `image_ns`, `clip_ns`, `detector_ns`, `sam_image_ns`, and `sam_mask_ns` from `pass=stages`. Mask decoding sums the calls for all boxes in that request. Check `detections` when comparing runs. Zero detections gives zero for both SAM timings. An empty timing field means the pass did not measure it.

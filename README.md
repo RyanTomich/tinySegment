@@ -4,6 +4,8 @@ TinySegment turns a text prompt and an image into object masks using CLIP, YOLO-
 
 ## Quickstart
 
+The full CPU pipeline defaults to baseline CLIP, the XNNPACK INT8 YOLO detector, and `pruned_int8_stage3_stage4` SAM. Spoken input uses baseline Moonshine. The latency benchmark starts with text. Run the full pipeline in the ExecuTorch environment with both compiled bundles and the matching `efficientvit_sam_l0/pruned/prune50/best/model.pt` under the active weights root. The [deployment guide](src/tinysegment/demo/README.md#run-with-the-compiled-detector-and-pruned-sam) lists the three assets.
+
 **Start the website.** From the repo root, set up the vision stages and Moonshine speech recognition. The baseline lock is validated on macOS arm64.
 
 ```sh
@@ -12,6 +14,7 @@ source .venv/bin/activate
 python models/yolo_world_v2_small/baseline/restore_source.py
 python -m pip install -r requirements.lock
 python -m pip install --no-build-isolation -e '.[speech]'
+python -m pip install executorch==1.6.0 torchao==0.18.0
 tinysegment setup-weights --speech
 tinysegment demo
 ```
@@ -48,17 +51,11 @@ python -m models.yolo_world_v2_small.xnnpack_int8.build /path/to/calibration/*.j
 python -m benchmarks.latency tests/fixtures/bus.jpg person --detector-variant xnnpack_int8
 ```
 
-The detector accepts **640 × 480** and **320 × 256** tensors (height × width after letterboxing). The website and latency benchmark use the first shape for this detector. To use INT8 SAM too, add `--segmenter-variant int8_stage3_stage4`. The earlier [standalone ONNX experiment](models/yolo_world_v2_small/int8/) includes its own export, benchmark, and evaluation scripts.
+The detector accepts **640 × 480** and **320 × 256** tensors (height × width after letterboxing). The website and latency benchmark use the first shape for this detector. The earlier [standalone ONNX experiment](models/yolo_world_v2_small/int8/) includes its own export, benchmark, and evaluation scripts.
 
 For an existing custom weights root, move the complete `yolo_world_v2_small/int8/artifacts/xnnpack/` directory to `yolo_world_v2_small/xnnpack_int8/artifacts/`. Both compiled programs and their manifest can be reused directly.
 
-To profile the demo's compiled models, use the ExecuTorch environment with the programs already built. The detector uses the demo's fixed 640 × 480 input (height × width).
-
-```sh
-python -m benchmarks.latency tests/fixtures/bus.jpg person \
-  --detector-variant xnnpack_int8 --segmenter-variant pruned_int8_stage3_stage4 \
-  --segmenter-checkpoint models/efficientvit_sam_l0/pruned/prune50/best/model.pt
-```
+To measure the all-PyTorch baseline, supply `--detector-variant baseline --segmenter-variant baseline`.
 
 **Reproduce the three-backend experiment.** In the ExecuTorch environment, compare PyTorch FP32, XNNPACK FP32, and XNNPACK INT8 on three pinned single-bird JPEGs. Each backend gets one warmup and six measured rounds per image per pass. The first run prepares missing images, weights, and programs. Append `--pruned-checkpoint PATH` to use pruned SAM for INT8.
 

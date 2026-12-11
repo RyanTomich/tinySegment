@@ -12,14 +12,11 @@ Open [the website](http://127.0.0.1:8766) in a browser. The server captures audi
 
 ### Run with the compiled detector and pruned SAM
 
-From the checkout root, activate the Python 3.12 environment containing ExecuTorch 1.6.0,
+The full pipeline selects these models by default. From the checkout root, activate the Python 3.12 environment containing ExecuTorch 1.6.0,
 the speech extra and the Reachy Mini SDK. Start the demo on the machine running the Reachy daemon.
 
 ```sh
-tinysegment demo --weights-dir models \
-  --detector-variant xnnpack_int8 \
-  --segmenter-variant pruned_int8_stage3_stage4 \
-  --segmenter-checkpoint models/efficientvit_sam_l0/pruned/prune50/best/model.pt
+tinysegment demo --weights-dir models
 ```
 
 On another machine, copy the current source and these Git-ignored assets from the model checkout.
