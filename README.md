@@ -67,13 +67,13 @@ For an existing custom weights root, move the complete `yolo_world_v2_small/int8
 
 To measure the all-PyTorch baseline, supply `--detector-variant baseline --segmenter-variant baseline`.
 
-**Reproduce the three-backend experiment.** In the ExecuTorch environment, compare PyTorch FP32, XNNPACK FP32, and XNNPACK INT8 on three pinned single-bird JPEGs. Each backend gets one warmup and six measured rounds per image per pass. The first run prepares missing images, weights, and programs. Append `--pruned-checkpoint PATH` to use pruned SAM for INT8.
+**Compare SAM backends.** In the ExecuTorch environment, compare PyTorch FP32, XNNPACK FP32, and XNNPACK INT8 using the same prune50 checkpoint. Every backend gets the same three decoded RGB images and their fixed COCO bird boxes. Six rounds per image balance execution order. To select another pruned checkpoint, supply `--pruned-checkpoint PATH` and its matching INT8 programs in the active weights root.
 
 ```sh
 python -m benchmarks.experiments.single_object
 ```
 
-Each run writes 108 first-mask requests to `outputs/benchmarks/<run>/measurements.csv` and records the inputs, CPU, software versions and program hashes in the adjacent `run.json`. Use `pass=profile` for the five stage durations and `pass=total` for independent end-to-end latency. The CSV uses integer nanoseconds.
+The 108 measurements cover SAM image encoding and decoding one mask. The console reports median total and stage latencies and speedup over PyTorch FP32. The adjacent `run.json` records the box coordinates, checkpoint hash, compiled program hashes, CPU, and software versions.
 
 ## Architecture
 

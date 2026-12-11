@@ -22,16 +22,16 @@ Append `--next-image PATH` for each additional frame in order. Each run starts w
 
 ## Compare three CPU backends on a fixed workload
 
-Use the single-object experiment for a repeatable PyTorch FP32, XNNPACK FP32, and XNNPACK INT8 comparison. It prepares missing fixtures, weights, and compiled programs. The fixture manifest pins three bird JPEGs. The runner uses the first-mask helper and requires one detection per request. [Runner](../../../benchmarks/experiments/single_object.py) · [Fixture manifest](../../../benchmarks/experiments/single_object.json) · [First-mask helper](../../../benchmarks/experiments/first_mask.py)
+Use the single-object experiment to compare three backends on the same pruned SAM checkpoint. All three receive the same resident RGB arrays and pinned COCO boxes. [Runner](../../../benchmarks/experiments/single_object.py) · [Fixture manifest](../../../benchmarks/experiments/single_object.json)
 
 ```sh
 .runtime/stage4-env/bin/python -m benchmarks.experiments.single_object
 ```
 
-Append `--pruned-checkpoint PATH` to use pruned SAM in the INT8 configuration. Each backend gets one warmup and six rounds per image per pass. A complete run writes 108 rows to the printed CSV path. The adjacent `run.json` identifies the CPU, versions, fixtures, checkpoints, and compiled programs.
+Append `--pruned-checkpoint PATH` to select a checkpoint for all three backends, with matching INT8 programs in the active weights root. The default is `efficientvit_sam_l0/pruned/prune50/best/model.pt`. Each backend gets one warmup and six rounds per image per pass. The summary gives median SAM latency, stage medians, and speedup over PyTorch FP32. A complete run writes 108 rows to the printed CSV path. The adjacent `run.json` identifies the CPU, versions, fixtures, checkpoint, and compiled programs.
 
-- Read `total_ns` from `pass=total` for independent JPEG-to-first-mask latency. The `total_ns` on `pass=profile` rows includes the stage timers.
-- Read `jpeg_ns`, `clip_ns`, `detector_ns`, `sam_image_ns`, and `sam_mask_ns` from `pass=profile`. For paired comparisons, match backends by `pass`, `image_id`, and `round`.
+- Read `total_ns` from `pass=total` for SAM image encoding through the first mask.
+- Read `sam_image_ns` and `sam_mask_ns` from `pass=profile`. For paired comparisons, match backends by `pass`, `image_id`, and `round`. Older files containing `jpeg_ns`, `clip_ns`, and `detector_ns` timed a different workload starting from the JPEG.
 
 ## Use saved measurements
 
