@@ -13,6 +13,11 @@
     .warn { background: #fff4e5; border: 1px solid #e2b56a; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
     .feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+    .legend { display: flex; gap: 8px; font-size: 13px; }
+    .wake, .object { border: 1px solid; border-radius: 4px; padding: 0 3px; box-decoration-break: clone; }
+    .wake { color: #154a76; background: #e7f3ff; border-color: #8cb8dd; }
+    .object { color: #694408; background: #fff2cd; border-color: #d9af55; }
+    #transcripts li { white-space: pre-wrap; }
     img.feed { width: 100%; border-radius: 8px; background: #1c1915; min-height: 180px; display: block; }
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
     .phrase { font-size: 22px; font-weight: 650; margin: 0; }
@@ -60,6 +65,7 @@
       <label>Heard</label>
       <p id="live" class="phrase">Waiting for speech.</p>
       <div id="heard-meta" class="meta"></div>
+      <div class="legend"><span class="wake">Wake phrase</span><span class="object">Object</span></div>
       <ul id="transcripts"></ul>
       <button id="clear" class="secondary" type="button">Clear transcripts</button>
     </section>
@@ -113,6 +119,7 @@
     const warn = document.querySelector('#warn');
     const mask = document.querySelector('#mask');
     let settingsReady = false;
+    let renderedHistory;
 
     async function refresh() {
       const response = await fetch('/api/state');
@@ -127,12 +134,30 @@
       document.querySelector('#heard-meta').textContent = state.focus.heard
         ? `Finished at ${state.focus.time}: ${state.focus.heard}` : '';
       document.querySelector('#phrase').textContent = state.focus.phrase || 'Waiting for “hey Bob, …”.';
-      const list = document.querySelector('#transcripts');
-      list.replaceChildren(...(state.focus.transcripts || []).slice().reverse().map((item) => {
-        const row = document.createElement('li');
-        row.textContent = `${item.time}  ${item.text}`;
-        return row;
-      }));
+      const history = state.focus.transcripts;
+      const historyKey = JSON.stringify(history);
+      if (historyKey !== renderedHistory) {
+        document.querySelector('#transcripts').replaceChildren(...history.slice().reverse().map((item) => {
+          const row = document.createElement('li');
+          row.append(item.time + '  ');
+          if (item.fragments) {
+            for (const part of item.fragments) {
+              if (part.kind === 'wake' || part.kind === 'object') {
+                const highlight = document.createElement('span');
+                highlight.className = part.kind;
+                highlight.textContent = part.text;
+                row.append(highlight);
+              } else {
+                row.append(part.text);
+              }
+            }
+          } else {
+            row.append(item.text);
+          }
+          return row;
+        }));
+        renderedHistory = historyKey;
+      }
       document.querySelector('#head').textContent = state.robot.head || '';
       document.querySelector('#fps').textContent = `${Number(state.camera.fps || 0).toFixed(1)} capture fps`;
       const camera = state.camera.error ? `${state.camera.status}: ${state.camera.error}` : state.camera.status;

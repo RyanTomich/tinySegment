@@ -3,6 +3,7 @@ import io
 import threading
 import time
 from datetime import datetime
+from queue import SimpleQueue
 
 import numpy as np
 from PIL import Image
@@ -28,8 +29,7 @@ class Demo:
         self.robot = None
         self.robot_error = ''
         self.events = []
-        self._phrase = ''
-        self._ready = threading.Event()
+        self._requests = SimpleQueue()
         self._stop = threading.Event()
         self._models = None
         self._lock = threading.Lock()
@@ -48,14 +48,12 @@ class Demo:
 
     def stop(self):
         self._stop.set()
-        self._ready.set()
+        self._requests.put(None)
         self.speech.stop()
         self.camera.stop()
 
     def request_segment(self, phrase):
-        with self._lock:
-            self._phrase = phrase
-        self._ready.set()
+        self._requests.put(phrase)
 
     def log(self, row):
         record = {'time': datetime.now().strftime('%H:%M:%S'), **row}
@@ -114,17 +112,17 @@ class Demo:
 
     def _segment_loop(self):
         while not self._stop.is_set():
-            self._ready.wait()
-            self._ready.clear()
-            if self._stop.is_set():
+            phrase = self._requests.get()
+            if phrase is None or self._stop.is_set():
                 return
-            with self._lock:
-                phrase = self._phrase
             frame = self.camera.latest()
-            if not phrase or frame is None or self._models is None:
-                if phrase and not self.vision_status.startswith('error'):
-                    self._stop.wait(0.3)
-                    self._ready.set()
+            while self._models is None or frame is None:
+                if self.vision_status.startswith('error'):
+                    break
+                if self._stop.wait(0.3):
+                    return
+                frame = self.camera.latest()
+            if self._models is None or frame is None:
                 continue
             try:
                 self.vision_status = 'segmenting'

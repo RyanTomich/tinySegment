@@ -112,7 +112,7 @@ def serve(*, host=HOST, port=PORT, camera=0, **model_options):
         try:
             demo.start()
             print(f'TinySegment demo: http://{host}:{server.server_port}', flush=True)
-            print('The page title is TinySegment. Say “hey Bob” to set the object.', flush=True)
+            print('Say “Hey Bob”, “Hi Bob”, “Okay Bob”, or “Bob” followed by the object.', flush=True)
             server.serve_forever()
         except KeyboardInterrupt:
             print('\nstopping', flush=True)

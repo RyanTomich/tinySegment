@@ -2,6 +2,7 @@
 from io import BytesIO
 from threading import Thread
 import unittest
+from unittest.mock import Mock, patch
 from urllib.request import urlopen
 
 import numpy as np
@@ -36,3 +37,29 @@ class DemoServerTests(unittest.TestCase):
                 demo.camera.stop()
                 server.shutdown()
                 thread.join()
+
+    def test_repeated_spoken_commands_detect_on_successive_frames(self):
+        demo = Demo()
+        text, detector, sam = Mock(), Mock(), Mock()
+        demo._models = text, detector, sam
+        detector.detect.return_value = {'boxes': []}
+        sam.segment.return_value = {'combined_mask': np.zeros((8, 8), dtype=bool)}
+        frames = [np.full((8, 8, 3), value, dtype=np.uint8) for value in (50, 100)]
+        command = 'Hey Bob, find a person'
+        for line in (command, command, ''):
+            stream = Mock(finished_lines=[line] if line else [], live_text=line, opened_at=0)
+            demo.speech._close_stream(stream)
+
+        # Both commands arrived before the detector was available to consume them.
+        demo._requests.put(None)
+        with patch.object(demo.camera, 'latest', side_effect=frames):
+            demo._segment_loop()
+        self.assertEqual([row['text'] for row in demo.focus.snapshot()['transcripts']], [command, command])
+        self.assertEqual([args.args[2] for args in detector.detect.call_args_list], [('person',), ('person',)])
+        for entry, detection in zip(demo.focus.snapshot()['transcripts'], detector.detect.call_args_list, strict=True):
+            highlighted = [part['text'] for part in entry['fragments'] if part['kind'] == 'object']
+            self.assertEqual(highlighted, list(detection.args[2]))
+        self.assertEqual([args.args[0].getpixel((0, 0)) for args in sam.segment.call_args_list],
+                         [(50, 50, 50), (100, 100, 100)])
+        with Image.open(BytesIO(demo.mask_png)) as snapshot:
+            self.assertEqual(snapshot.getpixel((0, 0)), (100, 100, 100, 255))
