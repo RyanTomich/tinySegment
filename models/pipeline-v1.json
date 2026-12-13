@@ -1,0 +1,42 @@
+{
+  "clip_vit_b32/pruned_xnnpack_int8/artifacts/manifest.json": {
+    "sha256": "7303bf58982f40e355dd509a3fb36a8192848b6f935f0010db1bfaa3673b70ee",
+    "bytes": 970
+  },
+  "clip_vit_b32/pruned_xnnpack_int8/artifacts/text-int8.pte": {
+    "sha256": "d956f6f95f1cf67387b454c3b32ab7c9dc5a5f9d35f5903c357b4c0660661981",
+    "bytes": 19528064
+  },
+  "clip_vit_b32/pruned_xnnpack_int8/artifacts/token-int8.pt": {
+    "sha256": "0cbfde8f93b1be3e9dc75524a74121d88104d98da83f1032aa2f3f64459bcc63",
+    "bytes": 25654396
+  },
+  "yolo_world_v2_small/xnnpack_int8/artifacts/backbone-320x256.pte": {
+    "sha256": "1c948a3b5d47a7a5e2112857d1d5496169dd7bb7803e61e237949e2063f1e591",
+    "bytes": 5181312
+  },
+  "yolo_world_v2_small/xnnpack_int8/artifacts/backbone-640x480.pte": {
+    "sha256": "fd44c51321f6b9b9df4931050a3e120a6d8db148d4b1c37baad0339f5b5f1bc1",
+    "bytes": 5181312
+  },
+  "yolo_world_v2_small/xnnpack_int8/artifacts/manifest.json": {
+    "sha256": "fdd6ea5e38d4b9bfa2ac9c93dd38b95c02f6473f9d37d21ff2ce4c1e385fbad3",
+    "bytes": 2564
+  },
+  "efficientvit_sam_l0/pruned/prune50/best/model.pt": {
+    "sha256": "b2577168fdb9c082c8b9126347bab2c2a7f8c6e4d7d9c1d0938031c0bfe9eaa2",
+    "bytes": 89799373
+  },
+  "efficientvit_sam_l0/pruned_int8_stage3_stage4/artifacts/manifest.json": {
+    "sha256": "32c1e80ebeb22c78e7a9071f6b4bd6bd3dc4ba26a1ec30b5e6ad0c367eb1bcea",
+    "bytes": 296
+  },
+  "efficientvit_sam_l0/pruned_int8_stage3_stage4/artifacts/stage3-int8.pte": {
+    "sha256": "efde62534a122c3940ba693982c43210c4cc22163166d8d9ccd49423ff1624ee",
+    "bytes": 436480
+  },
+  "efficientvit_sam_l0/pruned_int8_stage3_stage4/artifacts/stage4-int8.pte": {
+    "sha256": "4148773dcef1523c7b2fe43981a5a4038c151f15883ae815f52f753ef2e2253a",
+    "bytes": 2473216
+  }
+}

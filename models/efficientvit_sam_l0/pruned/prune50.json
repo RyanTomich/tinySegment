@@ -1,0 +1,16 @@
+{
+  "hidden": {
+    "mode": "uniform",
+    "keep": 0.5,
+    "scope": "all",
+    "criterion": "act_centered",
+    "round_to": 16
+  },
+  "calib_images": {
+    "scores": 512,
+    "refit": 128,
+    "bn": 512,
+    "ablation": 512,
+    "mean": 512
+  }
+}
