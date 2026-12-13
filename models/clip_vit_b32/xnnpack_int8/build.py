@@ -7,6 +7,7 @@ import argparse
 from copy import deepcopy
 import gc
 import json
+import math
 from pathlib import Path
 import tempfile
 import types
@@ -25,7 +26,8 @@ from models.clip_vit_b32.text_quant.model import TextTower, copy_from_clip
 from models.clip_vit_b32.text_quant.quantize import quantize_matrix
 from models.clip_vit_b32.tinyclip_int8.rewrite import TextBody
 from models.storage import sha256
-from .loader import PROGRAM, TOKEN, program_dir, read_manifest
+from . import VARIANT
+from .loader import PROGRAM, TOKEN, load_compiled, program_dir, read_manifest
 
 
 def export_quantized(module, example, samples):
@@ -116,12 +118,24 @@ def build(weights_dir=None):
         'positional_embedding': model.positional_embedding.detach().float().cpu(),
     }
     print(f'Text rewrite cosine {rewrite_cosine:.6f}. Exporting INT8 text program…', flush=True)
-    destination = program_dir(weights_dir)
+    return publish(VARIANT, weights_dir, body, samples, token_state, {
+        'checkpoint_sha256': sha256(stage.checkpoint),
+        'calibration_prompts': prompts,
+        'rewrite_cosine': rewrite_cosine,
+    })
+
+
+def publish(variant, weights_dir, body, samples, token_state, provenance):
+    """Export, validate, and atomically publish the program and matching token table."""
+    destination = program_dir(weights_dir, variant=variant)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.build-', dir=destination.parent, ignore_cleanup_errors=True) as temporary:
         bundle = Path(temporary) / 'int8'
         bundle.mkdir()
         program = export_quantized(body, samples[0], samples)
+        plan = program.executorch_program.execution_plan[0]
+        if not any(delegate.id == 'XnnpackBackend' for delegate in plan.delegates):
+            raise RuntimeError('The CLIP export has no XNNPACK delegates')
         program_path = bundle / PROGRAM
         with program_path.open('wb') as stream:
             program.write_to_file(stream)
@@ -130,23 +144,21 @@ def build(weights_dir=None):
         programs = {PROGRAM: {'sha256': sha256(program_path), 'bytes': program_path.stat().st_size}}
         token_entry = {'file': TOKEN, 'sha256': sha256(token_path), 'bytes': token_path.stat().st_size}
         manifest = {
-            'checkpoint_sha256': sha256(stage.checkpoint),
-            'calibration_prompts': prompts,
-            'rewrite_cosine': rewrite_cosine,
+            **provenance,
             'programs': programs,
             'token_table': token_entry,
             'resident_bytes': resident_bytes(token_state) + programs[PROGRAM]['bytes'],
-            'breakdown': {**breakdown({'token_embedding.codes': codes, 'token_embedding.scale': scale,
+            'breakdown': {**breakdown({'token_embedding.codes': token_state['codes'],
+                                       'token_embedding.scale': token_state['scale'],
                                        'positional_embedding': token_state['positional_embedding']}),
                           'text_program': programs[PROGRAM]['bytes']},
         }
         (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
-        from .loader import load_text_encoder as load_int8
-        int8 = load_int8(checkpoint=bundle, device='cpu')
+        int8 = load_compiled(variant, checkpoint=bundle)
         person = int8.encode(['person']).detach().clone()
         bus = int8.encode(['bus']).detach().clone()
         difference = float((person - bus).abs().max())
-        if difference < 1e-3:
+        if not math.isfinite(difference) or difference < 1e-3:
             del int8
             gc.collect()
             raise RuntimeError(f'INT8 text program ignores the prompt: max abs difference {difference}')
@@ -157,9 +169,9 @@ def build(weights_dir=None):
         except OSError:
             if not destination.is_dir():
                 raise
-            if read_manifest(destination) != manifest:
+            if read_manifest(destination, variant=variant) != manifest:
                 raise FileExistsError(
-                    f'A different xnnpack_int8 build exists at {destination}. Use a separate weights root.')
+                    f'A different {variant} build exists at {destination}. Use a separate weights root.')
     return destination
 
 
