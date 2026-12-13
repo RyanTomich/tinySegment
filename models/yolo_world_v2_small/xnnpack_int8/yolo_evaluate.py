@@ -40,6 +40,10 @@ def compatible_images(dataset, detector, manifest, image_size):
 
 
 def score_boxes(coco, image_ids, predictions):
+    return score_predictions(coco, image_ids, predictions, 'bbox')
+
+
+def score_predictions(coco, image_ids, predictions, iou_type):
     if predictions:
         # loadRes adds synthetic polygons and IDs in place. Preserve the detector output.
         detections = coco.loadRes([dict(p) for p in predictions])
@@ -49,7 +53,7 @@ def score_boxes(coco, image_ids, predictions):
         detections.dataset = dict(images=coco.dataset['images'], categories=coco.dataset['categories'],
                                   annotations=[])
         detections.createIndex()
-    scoring = COCOeval(coco, detections, 'bbox')
+    scoring = COCOeval(coco, detections, iou_type)
     scoring.params.imgIds = image_ids
     scoring.evaluate()
     scoring.accumulate()
