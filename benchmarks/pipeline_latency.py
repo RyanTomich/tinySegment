@@ -1,4 +1,4 @@
-"""Profile a resident TinySegment CPU request from opening an image to all masks."""
+"""Profile image-to-masks CPU latency with resident models and one untimed warmup sequence."""
 import argparse
 from collections import defaultdict
 from contextlib import ExitStack
@@ -36,7 +36,7 @@ def read_image(path):
 
 
 @torch.inference_mode()
-def profile(models, image, prompt, *, image_size, warmups, samples, write_row, next_images=(), next_requests=()):
+def profile(models, image, prompt, *, image_size, samples, write_row, next_images=(), next_requests=()):
     text, detector, sam = models
     encode = cached_text_encoder(text)
 
@@ -49,10 +49,9 @@ def profile(models, image, prompt, *, image_size, warmups, samples, write_row, n
         embeddings = encode(labels)
         return segment_image(rgb, labels, embeddings, detector, sam, image_size=image_size)
 
-    for _ in range(warmups):
-        encode.cache_clear()
-        for path, labels in requests:
-            request(path, labels, read_image)
+    # Warm up once before both measured passes.
+    for path, labels in requests:
+        request(path, labels, read_image)
 
     # Sum repeated predictor calls within a request. Skipped SAM calls take zero time.
     def timed(function, field):
@@ -90,6 +89,10 @@ def profile(models, image, prompt, *, image_size, warmups, samples, write_row, n
                     del detections, masks
 
 
+def median_ms(values):
+    return median(values) / 1e6
+
+
 def print_summary(rows):
     totals = defaultdict(list)
     stages = defaultdict(list)
@@ -102,19 +105,20 @@ def print_summary(rows):
         else:
             stages[position].append(row)
 
-    print(f'Median latency over {len(sequences)} runs (ms)')
+    print(f'Latency over {len(sequences)} runs per pass (1 untimed warmup)')
     for position, requests in totals.items():
-        total_ms = median(int(row['total_ns']) for row in requests) / 1e6
+        total = median_ms(int(row['total_ns']) for row in requests)
         counts = sorted({int(row['detections']) for row in requests})
         hits = sum(row['clip_cache_hit'] == 'True' for row in requests)
-        print(f"\n{position}. {requests[0]['image']}  ({requests[0]['prompt']})    {total_ms:.2f} ms    "
+        print(f"\n{position}. {requests[0]['image']}  ({requests[0]['prompt']})    "
               f"detections {', '.join(map(str, counts))}    CLIP hits {hits}/{len(requests)}")
-        medians = {field: median(int(row[field]) for row in stages[position]) for field in STAGES}
+        timings = {field: median_ms(int(row[field]) for row in stages[position]) for field in STAGES}
         print(f"{'Stage':<20}  {'Median (ms)':>12}")
-        for field in sorted(medians, key=medians.get, reverse=True):
-            print(f'{STAGE_NAMES[field]:<20}  {medians[field] / 1e6:12.2f}')
+        print(f"{'End-to-end':<20}  {total:12.2f}")
+        for field in sorted(timings, key=timings.get, reverse=True):
+            print(f'{STAGE_NAMES[field]:<20}  {timings[field]:12.2f}')
     if len(totals) > 1:
-        print(f'\nMedian sequence total    {median(sequences.values()) / 1e6:.2f} ms')
+        print(f'\nMedian sequence total    {median_ms(sequences.values()):.2f} ms')
 
 
 def main(argv=None):
@@ -125,8 +129,7 @@ def main(argv=None):
                         help='append an image for the same prompt (repeatable, processed in order)')
     parser.add_argument('--next-request', dest='sequence', nargs=2, metavar=('IMAGE', 'QUERY'), action='append',
                         help='append an image with a new text query (repeatable)')
-    parser.add_argument('--warmups', type=int, default=5, help='untimed sequence runs')
-    parser.add_argument('--samples', type=int, default=3, help='measured sequence runs per pass (default: 3)')
+    parser.add_argument('--samples', type=int, default=15, help='measured sequence runs per pass (default: %(default)s)')
     parser.add_argument('--output', type=Path, help='new CSV path (default: a fresh directory under outputs/benchmarks)')
     parser.add_argument('--weights-dir', type=Path)
     parser.add_argument('--segmenter-program-dir', type=Path)
@@ -134,8 +137,8 @@ def main(argv=None):
         parser.add_argument(f'--{stage}-variant', choices=variants, default=PIPELINE_VARIANTS[stage])
         parser.add_argument(f'--{stage}-checkpoint', type=Path)
     args = parser.parse_args(argv)
-    if args.warmups < 0 or args.samples < 1 or not args.prompt.strip():
-        parser.error('Provide a nonempty prompt, nonnegative warmups, and at least one sample')
+    if args.samples < 1 or not args.prompt.strip():
+        parser.error('Provide a nonempty prompt and at least one sample')
 
     next_requests = []
     prompt = args.prompt.strip()
@@ -149,7 +152,8 @@ def main(argv=None):
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     cv2.setNumThreads(1)
-    compiled = args.clip_variant == 'xnnpack_int8' or args.detector_variant == 'xnnpack_int8'
+    compiled = (args.clip_variant in ('xnnpack_int8', 'pruned_xnnpack_int8', 'tinyclip_int8')
+                or args.detector_variant == 'xnnpack_int8')
     if compiled or args.segmenter_variant in (INT8_VARIANT, PRUNED_INT8_VARIANT):
         from executorch.extension.pybindings.portable_lib import _unsafe_reset_threadpool
         _unsafe_reset_threadpool(1)
@@ -175,7 +179,7 @@ def main(argv=None):
         writer = csv.DictWriter(stream, fieldnames=fields)
         writer.writeheader()
         profile(models, args.image, args.prompt.strip(), image_size=None,
-                warmups=args.warmups, samples=args.samples, next_requests=next_requests,
+                samples=args.samples, next_requests=next_requests,
                 write_row=lambda row: writer.writerow(context | row))
     with path.open(newline='') as stream:
         print_summary(csv.DictReader(stream))
