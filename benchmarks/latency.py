@@ -149,8 +149,8 @@ def main(argv=None):
     torch.set_num_threads(1)
     torch.set_num_interop_threads(1)
     cv2.setNumThreads(1)
-    compiled_detector = args.detector_variant == 'xnnpack_int8'
-    if compiled_detector or args.segmenter_variant in (INT8_VARIANT, PRUNED_INT8_VARIANT):
+    compiled = args.clip_variant == 'xnnpack_int8' or args.detector_variant == 'xnnpack_int8'
+    if compiled or args.segmenter_variant in (INT8_VARIANT, PRUNED_INT8_VARIANT):
         from executorch.extension.pybindings.portable_lib import _unsafe_reset_threadpool
         _unsafe_reset_threadpool(1)
     variants = {f'{stage}_variant': getattr(args, f'{stage}_variant') for stage in VARIANTS}

@@ -12,6 +12,31 @@ from models.storage import default_weights_dir
 from models.yolo_world_v2_small.baseline.loader import load_detector
 
 
+def _load_tinyclip(**options):
+    from models.clip_vit_b32.tinyclip.loader import load_text_encoder as load_tinyclip
+    return load_tinyclip(**options)
+
+
+def _load_tinyclip_int8(**options):
+    from models.clip_vit_b32.tinyclip_int8.loader import load_text_encoder as load_tinyclip_int8
+    return load_tinyclip_int8(**options)
+
+
+def _load_clip_int16(**options):
+    from models.clip_vit_b32.int16.loader import load_text_encoder as load_int16
+    return load_int16(**options)
+
+
+def _load_clip_int8(**options):
+    from models.clip_vit_b32.int8.loader import load_text_encoder as load_int8
+    return load_int8(**options)
+
+
+def _load_clip_xnnpack_int8(**options):
+    from models.clip_vit_b32.xnnpack_int8.loader import load_text_encoder as load_xnnpack_int8
+    return load_xnnpack_int8(**options)
+
+
 def _load_detector_xnnpack(**options):
     from models.yolo_world_v2_small.xnnpack_int8.loader import load_detector
     return load_detector(**options)
@@ -28,7 +53,8 @@ def _load_pruned(**options):
 
 
 VARIANTS = {
-    'clip': {'baseline': load_text_encoder},
+    'clip': {'baseline': load_text_encoder, 'tinyclip': _load_tinyclip, 'tinyclip_int8': _load_tinyclip_int8,
+             'int16': _load_clip_int16, 'int8': _load_clip_int8, 'xnnpack_int8': _load_clip_xnnpack_int8},
     'detector': {'baseline': load_detector, 'xnnpack_int8': _load_detector_xnnpack},
     'segmenter': {'baseline': load_segmenter, INT8_VARIANT: _load_int8, 'pruned': _load_pruned,
                   PRUNED_INT8_VARIANT: partial(_load_int8, variant=PRUNED_INT8_VARIANT)},

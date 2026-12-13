@@ -1,0 +1,7 @@
+{
+  "file": "TinyCLIP-ViT-39M-16-Text-19M-YFCC15M.pt",
+  "sha256": "b163e69a3e091ff4b9ec7ff73d4beae9863879b63d4d5f4237d858dcb484f420",
+  "bytes": 166279541,
+  "url": "https://github.com/wkcn/TinyCLIP-model-zoo/releases/download/checkpoints/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M.pt",
+  "huggingface": "https://huggingface.co/wkcn/TinyCLIP-ViT-39M-16-Text-19M-YFCC15M"
+}

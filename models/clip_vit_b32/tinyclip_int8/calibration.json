@@ -1,0 +1,20 @@
+{
+  "prompts": [
+    "person",
+    "bus",
+    "car",
+    "bicycle",
+    "dog",
+    "cat",
+    "a photo of a person",
+    "a photo of a bus",
+    "a photo of a car",
+    "traffic light",
+    "backpack",
+    "umbrella",
+    "bird",
+    "horse",
+    "bottle",
+    "chair"
+  ]
+}
