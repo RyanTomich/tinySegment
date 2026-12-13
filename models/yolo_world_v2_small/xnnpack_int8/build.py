@@ -13,6 +13,7 @@ from executorch.backends.xnnpack.quantizer.xnnpack_quantizer import (
 from executorch.exir import to_edge_transform_and_lower
 from torchao.quantization.pt2e.quantize_pt2e import prepare_pt2e, convert_pt2e
 
+from models.coco import calibration_paths, data_root
 from models.storage import sha256
 from models.yolo_world_v2_small.baseline.loader import load_detector
 from .loader import HEAD_START, PROGRAMS, TAPS, program_dir, read_manifest
@@ -82,7 +83,12 @@ def build(images, weights_dir=None):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('images', nargs='+', type=Path)
+    parser.add_argument('images', nargs='*', type=Path, help='Custom JPEGs instead of the 16 pinned COCO images')
+    parser.add_argument('--coco-root', type=Path, help='Cache for the pinned calibration images')
     parser.add_argument('--weights-dir', type=Path)
     args = parser.parse_args()
-    print(build(args.images, args.weights_dir))
+    if args.images and args.coco_root:
+        parser.error('Choose custom JPEGs or --coco-root')
+    images = args.images or calibration_paths(args.coco_root or data_root(),
+                                               json.loads(Path(__file__).with_name('calibration.json').read_text()))
+    print(build(images, args.weights_dir))

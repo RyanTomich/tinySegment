@@ -62,6 +62,21 @@ def prepare_file(path, write, verify):
         temporary.unlink(missing_ok=True)
 
 
+def calibration_paths(root, checksums):
+    """Fetch just the pinned val2017 JPEGs, preserving the calibration order."""
+    paths = []
+    for name, expected in checksums.items():
+        path = root / 'val2017' / name
+
+        def verify(candidate):
+            if sha256(candidate) != expected:
+                raise ValueError(f'Calibration checksum mismatch: {name}')
+
+        prepare_file(path, lambda stream: download(f'{BASE_URL}/val2017/{name}', stream), verify)
+        paths.append(path)
+    return paths
+
+
 def read_image(path, info):
     from PIL import Image
     with Image.open(path) as source:
