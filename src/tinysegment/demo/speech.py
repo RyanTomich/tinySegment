@@ -147,11 +147,13 @@ class Speech:
                 self.error = str(event.error)
                 return
             if isinstance(event, (LineStarted, LineTextChanged, LineCompleted)):
-                self.focus.set_live(event.line.text or '')
+                stream.live_text = event.line.text or ''
+                self.focus.set_live(stream.live_text)
             if isinstance(event, LineCompleted) and event.line.text:
                 finished.append(event.line.text)
 
         stream.add_listener(collect)
+        stream.live_text = ''
         stream.finished_lines = finished
         stream.opened_at = time.perf_counter()
         stream.start()
@@ -164,7 +166,8 @@ class Speech:
         transcribe_ms = (time.perf_counter() - started) * 1000
         audio_s = max(0.0, started - opened)
         lines = getattr(stream, 'finished_lines', None) or []
-        text = lines[-1].strip() if lines else self.focus.snapshot()['live'].strip()
+        # A silent stream must never replay the previous command.
+        text = (lines[-1] if lines else stream.live_text).strip()
         if not text:
             return
         self._on_log({

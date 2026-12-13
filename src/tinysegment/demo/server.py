@@ -6,6 +6,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from tinysegment.demo.app import Demo
+from tinysegment.pipeline import PIPELINE_VARIANTS
 
 STATIC = Path(__file__).resolve().parent / 'static'
 HOST = '127.0.0.1'
@@ -13,10 +14,7 @@ PORT = 8766
 _CLIENT_GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError)
 
 
-def serve(*, host=HOST, port=PORT, camera=0, weights_dir=None):
-    demo = Demo(camera=camera, weights_dir=weights_dir)
-    demo.start()
-
+def handler_for(demo):
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             return
@@ -82,10 +80,16 @@ def serve(*, host=HOST, port=PORT, camera=0, weights_dir=None):
                 return
             self._send(404, b'not found', 'text/plain')
 
-    server = ThreadingHTTPServer((host, port), Handler)
+    return Handler
+
+
+def serve(*, host=HOST, port=PORT, camera=0, weights_dir=None, clip_variant=PIPELINE_VARIANTS['clip']):
+    demo = Demo(camera=camera, weights_dir=weights_dir, clip_variant=clip_variant)
+    server = ThreadingHTTPServer((host, port), handler_for(demo))
     print(f'TinySegment demo: http://{host}:{port}', flush=True)
     print('The page title is TinySegment. Say “hey Bob” to set the object.', flush=True)
     try:
+        demo.start()
         server.serve_forever()
     except KeyboardInterrupt:
         print('\nstopping', flush=True)

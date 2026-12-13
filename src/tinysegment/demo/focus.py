@@ -41,7 +41,7 @@ class Focus:
             self.live = text
 
     def finish(self, text):
-        """Store a finished line. Return a new object name, or None when the target is unchanged."""
+        """Return the target for each command, including repeated requests."""
         object_name = extract_object(text)
         with self._lock:
             self.heard = text.strip()
@@ -49,10 +49,9 @@ class Focus:
             self.time = datetime.now().strftime('%H:%M:%S')
             self.transcripts.append({'time': self.time, 'text': self.heard})
             del self.transcripts[:-40]
-            if object_name and object_name != self.phrase:
+            if object_name:
                 self.phrase = object_name
-                return object_name
-        return None
+        return object_name
 
     def clear_transcripts(self):
         with self._lock:

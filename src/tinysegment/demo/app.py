@@ -3,6 +3,7 @@ import io
 import threading
 import time
 from datetime import datetime
+from queue import SimpleQueue
 
 import numpy as np
 from PIL import Image
@@ -10,15 +11,16 @@ from PIL import Image
 from tinysegment.demo.camera import Camera
 from tinysegment.demo.focus import Focus
 from tinysegment.demo.speech import Speech
-from tinysegment.pipeline import load_models, render_overlay, segment_image
+from tinysegment.pipeline import PIPELINE_VARIANTS, cached_text_encoder, load_models, render_overlay, segment_image
 
 
 class Demo:
-    def __init__(self, *, camera=0, weights_dir=None):
+    def __init__(self, *, camera=0, weights_dir=None, clip_variant=PIPELINE_VARIANTS['clip']):
         self.focus = Focus()
         self.camera = Camera(camera)
         self.speech = Speech(self.focus, self.request_segment, weights_dir, self.log)
         self.weights_dir = weights_dir
+        self.clip_variant = clip_variant
         self.mask_png = b''
         self.detections = 0
         self.vision_status = 'loading'
@@ -26,8 +28,7 @@ class Demo:
         self.robot = None
         self.robot_error = ''
         self.events = []
-        self._phrase = ''
-        self._ready = threading.Event()
+        self._requests = SimpleQueue()
         self._stop = threading.Event()
         self._models = None
         self._lock = threading.Lock()
@@ -46,14 +47,13 @@ class Demo:
 
     def stop(self):
         self._stop.set()
-        self._ready.set()
+        self._requests.put(None)
         self.speech.stop()
         self.camera.stop()
 
     def request_segment(self, phrase):
-        with self._lock:
-            self._phrase = phrase
-        self._ready.set()
+        if phrase:
+            self._requests.put(phrase)
 
     def log(self, row):
         record = {'time': datetime.now().strftime('%H:%M:%S'), **row}
@@ -94,7 +94,8 @@ class Demo:
             import warnings
             with warnings.catch_warnings():
                 warnings.filterwarnings('ignore', message='`torch.jit.load` is deprecated')
-                self._models = load_models(weights_dir=self.weights_dir)
+                text, detector, segmenter = load_models(weights_dir=self.weights_dir, clip_variant=self.clip_variant)
+                self._models = cached_text_encoder(text), detector, segmenter
             self.vision_status = 'ready'
         except Exception as exc:
             self.vision_status = f'error: {type(exc).__name__}: {exc}'
@@ -112,25 +113,23 @@ class Demo:
 
     def _segment_loop(self):
         while not self._stop.is_set():
-            self._ready.wait()
-            self._ready.clear()
-            if self._stop.is_set():
+            phrase = self._requests.get()
+            if phrase is None or self._stop.is_set():
                 return
-            with self._lock:
-                phrase = self._phrase
             frame = self.camera.latest()
-            if not phrase or frame is None or self._models is None:
-                if phrase and not self.vision_status.startswith('error'):
-                    self._stop.wait(0.3)
-                    self._ready.set()
-                continue
+            while frame is None or self._models is None:
+                if self._models is None and self.vision_status.startswith('error'):
+                    return
+                if self._stop.wait(0.3):
+                    return
+                frame = self.camera.latest()
             try:
                 self.vision_status = 'segmenting'
                 image = Image.fromarray(frame[:, :, ::-1].copy())
-                text, detector, segmenter = self._models
+                encode, detector, segmenter = self._models
                 labels = (phrase,)
                 started = time.perf_counter()
-                embedding = text.encode(labels)
+                embedding = encode(labels)
                 encode_ms = (time.perf_counter() - started) * 1000
                 started = time.perf_counter()
                 detections, result = segment_image(image, labels, embedding, detector, segmenter)

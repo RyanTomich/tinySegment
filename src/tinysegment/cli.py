@@ -18,6 +18,7 @@ def main(argv=None):
         p = sub.add_parser(name)
         p.add_argument('--weights-dir', type=Path)
         if name == 'demo':
+            p.add_argument('--clip-variant', choices=VARIANTS['clip'], default=PIPELINE_VARIANTS['clip'])
             p.add_argument('--host', default='127.0.0.1')
             p.add_argument('--port', type=int, default=8766)
             p.add_argument('--camera', type=int, default=0)
@@ -68,7 +69,8 @@ def execute(args):
         return
     if args.command == 'demo':
         from .demo.server import serve
-        serve(host=args.host, port=args.port, camera=args.camera, weights_dir=args.weights_dir)
+        serve(host=args.host, port=args.port, camera=args.camera, weights_dir=args.weights_dir,
+              clip_variant=args.clip_variant)
         return
     options = dict(weights_dir=args.weights_dir, device=args.device)
     if args.command not in ('run', 'video'):

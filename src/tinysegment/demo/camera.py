@@ -1,4 +1,5 @@
 """Laptop camera frames for the demo page."""
+import sys
 import threading
 import time
 from collections import deque
@@ -42,22 +43,27 @@ class Camera:
                 self._publish(frame)
             return
         import cv2
-        backends = (cv2.CAP_DSHOW, cv2.CAP_MSMF) if hasattr(cv2, 'CAP_DSHOW') else (None,)
+        # OpenCV exposes backend constants even on platforms that cannot use them.
+        backends = {'darwin': ['AVFOUNDATION'], 'win32': ['DSHOW', 'MSMF']}.get(sys.platform, []) + ['ANY']
         camera = None
         for backend in backends:
-            candidate = cv2.VideoCapture(self.index) if backend is None else cv2.VideoCapture(self.index, backend)
-            if not candidate.isOpened():
-                candidate.release()
+            candidate = None
+            try:
+                candidate = cv2.VideoCapture(self.index, getattr(cv2, f'CAP_{backend}'))
+                if candidate.isOpened():
+                    ok, frame = candidate.read()
+                    if ok and frame is not None and frame.size:
+                        self._publish(frame)
+                        camera = candidate
+                        break
+            except cv2.error:
                 continue
-            ok, frame = candidate.read()
-            if ok and frame is not None and frame.size:
-                camera = candidate
-                self._publish(frame)
-                break
-            candidate.release()
+            finally:
+                if candidate is not None and camera is None:
+                    candidate.release()
         if camera is None:
             self.status = 'error'
-            self.error = f'Cannot open camera {self.index}'
+            self.error = f'Cannot open camera {self.index} using {", ".join(backends)}'
             return
         try:
             while not self._stop.is_set():
