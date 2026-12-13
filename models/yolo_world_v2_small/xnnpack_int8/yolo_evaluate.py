@@ -1,6 +1,6 @@
 """Compare baseline and XNNPACK box AP on compatible, non-calibration COCO images.
 
-Run with python -m models.yolo_world_v2_small.xnnpack_int8.evaluate --coco-root .runtime/coco
+Run with python -m models.yolo_world_v2_small.xnnpack_int8.yolo_evaluate --coco-root .runtime/coco
 in an ExecuTorch environment with the eval extra installed.
 """
 import argparse
@@ -15,7 +15,7 @@ import torch
 from tqdm import tqdm
 
 from models.coco import read_image
-from models.efficientvit_sam_l0.evaluation.coco import (
+from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import (
     ANNOTATIONS_SHA256, CACHE, SPLITS, load_dataset,
 )
 from models.storage import sha256

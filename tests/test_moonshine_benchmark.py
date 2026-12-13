@@ -8,7 +8,7 @@ import wave
 
 import numpy as np
 
-from models.moonshine_tiny_streaming_en.evaluation.benchmark import (
+from models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate import (
     load_manifest, normalize, verified_entries, word_errors,
 )
 
@@ -37,6 +37,6 @@ class BenchmarkScoringTests(unittest.TestCase):
 
     def test_checkpoint_identity_rejects_a_different_revision(self):
         with self.assertRaisesRegex(ValueError, 'quantized_26_11_02'):
-            with patch('models.moonshine_tiny_streaming_en.evaluation.benchmark.manifest_entries',
+            with patch('models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate.manifest_entries',
                        return_value=[{'file': 'x', 'url': 'https://example.invalid/other/adapter.ort', 'sha256': 'abc'}]):
                 verified_entries(Path('.'))

@@ -2,7 +2,7 @@
 import unittest
 from unittest.mock import patch
 
-from benchmarks.clip_text import collect
+from benchmarks.clip_text_latency import collect
 
 
 class ClipTextBenchmarkTests(unittest.TestCase):
@@ -24,7 +24,7 @@ class ClipTextBenchmarkTests(unittest.TestCase):
             now[0] += 1_000_000
             return now[0]
 
-        with patch('benchmarks.clip_text.perf_counter_ns', side_effect=clock):
+        with patch('benchmarks.clip_text_latency.perf_counter_ns', side_effect=clock):
             samples = collect(encoders, ['person'], warmups=2, samples=4)
         self.assertEqual(calls, ['baseline', 'tinyclip', 'tinyclip', 'baseline',
                                  'baseline', 'tinyclip', 'tinyclip', 'baseline',
@@ -44,7 +44,7 @@ class ClipTextBenchmarkTests(unittest.TestCase):
 
         names = ('baseline', 'tinyclip', 'tinyclip_int8')
         encoders = {name: Encoder(name) for name in names}
-        with patch('benchmarks.clip_text.perf_counter_ns', side_effect=lambda: 0):
+        with patch('benchmarks.clip_text_latency.perf_counter_ns', side_effect=lambda: 0):
             collect(encoders, ['person'], warmups=0, samples=3)
         self.assertEqual(calls, ['baseline', 'tinyclip', 'tinyclip_int8',
                                  'tinyclip', 'tinyclip_int8', 'baseline',

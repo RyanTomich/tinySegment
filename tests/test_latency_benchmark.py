@@ -6,7 +6,7 @@ from unittest.mock import Mock, patch
 import numpy as np
 from PIL import Image
 
-from benchmarks import latency
+from benchmarks import pipeline_latency as latency
 from models.efficientvit_sam_l0.baseline.loader import Segmenter
 
 

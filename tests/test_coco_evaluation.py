@@ -11,7 +11,7 @@ from zipfile import ZipFile
 import numpy as np
 from PIL import Image
 
-from models.efficientvit_sam_l0.evaluation import coco
+from models.efficientvit_sam_l0.evaluation import sam_coco_evaluate as coco
 
 
 class SplitTests(unittest.TestCase):

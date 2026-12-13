@@ -1,21 +1,21 @@
 """Score pruned EfficientViT-SAM L0 checkpoints on the shared box-prompted COCO benchmark.
 
 This is a thin layer over ``models.efficientvit_sam_l0.evaluation``: the splits, the dataset checks
-and the scorer (``coco.load_dataset`` and ``coco.score_segmenter``) are the benchmark's own, so
-the numbers are directly comparable with ``python -m models.efficientvit_sam_l0.evaluation.coco run``.
+and the scorer (``sam_coco_evaluate.load_dataset`` and ``sam_coco_evaluate.score_segmenter``) are the benchmark's own, so
+the numbers are directly comparable with ``python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate run``.
 What this module adds is what that CLI cannot do for an unregistered checkpoint:
 
 * load any number of ``model.pt`` files written by ``surgery.save_pruned`` (``--model``, repeatable);
 * reuse a saved baseline score instead of rescoring the baseline every time (``--reference``). Any
-  ``quality.json`` with a ``baseline`` entry works, including one written by ``evaluation.coco run``.
+  ``quality.json`` with a ``baseline`` entry works, including one written by ``evaluation.sam_coco_evaluate run``.
   Its split, manifest and annotation hashes must match the dataset;
 * a paired comparison against the baseline per size group: the mean IoU difference in points and its
   95% normal-approximation confidence interval over the shared annotations.
 
-Usage (from the repository root, after ``python -m models.efficientvit_sam_l0.evaluation.coco setup``)::
+Usage (from the repository root, after ``python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate setup``)::
 
-    python -m models.efficientvit_sam_l0.pruned.evaluate --baseline --out runs/pruning/eval/baseline--fixed1000
-    python -m models.efficientvit_sam_l0.pruned.evaluate --model runs/pruning/models/NAME/model.pt \\
+    python -m models.efficientvit_sam_l0.pruned.sam_pruning_evaluate --baseline --out runs/pruning/eval/baseline--fixed1000
+    python -m models.efficientvit_sam_l0.pruned.sam_pruning_evaluate --model runs/pruning/models/NAME/model.pt \\
         --reference runs/pruning/eval/baseline--fixed1000/quality.json
 
 The report is ``quality.json`` in the benchmark's format (``split``, ``images``, hashes, runtime
@@ -30,7 +30,7 @@ import math
 from pathlib import Path
 from tempfile import mkdtemp
 
-from models.efficientvit_sam_l0.evaluation.coco import (
+from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import (
     ANNOTATIONS_SHA256, CACHE, SPLITS, compare_to_baseline, load_dataset, print_summary, score_segmenter,
 )
 from models.storage import sha256
@@ -190,7 +190,7 @@ def main(argv=None):
     parser.add_argument('--reference', type=Path, help='Saved quality.json whose baseline result to compare against')
     parser.add_argument('--split', choices=SPLITS, default='fixed1000')
     parser.add_argument('--coco-root', type=Path, default=CACHE,
-                        help='COCO root prepared by evaluation.coco setup (default: %(default)s)')
+                        help='COCO root prepared by evaluation.sam_coco_evaluate setup (default: %(default)s)')
     parser.add_argument('--weights-dir', type=Path, help='Alternate store for the baseline checkpoint')
     parser.add_argument('--threads', type=int, default=1, help='CPU inference threads (default: 1)')
     parser.add_argument('--out', type=Path, help='Report directory (default: a new runs/pruning/eval/<run>/)')

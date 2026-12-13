@@ -10,9 +10,9 @@ live loader's Reachy keyterm bias, and it does not time the streaming path.
 
 Examples, from the repository root:
 
-    python -m models.moonshine_tiny_streaming_en.evaluation.benchmark --limit 16
-    python -m models.moonshine_tiny_streaming_en.evaluation.benchmark --limit 16 --single-thread
-    python -m models.moonshine_tiny_streaming_en.evaluation.benchmark --manifest clips.jsonl
+    python -m models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate --limit 16
+    python -m models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate --limit 16 --single-thread
+    python -m models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate --manifest clips.jsonl
 
 A manifest line is ``{"audio": "clip.wav", "text": "the reference"}``.
 The default set is the first ``--limit`` utterances of LibriSpeech test-clean.

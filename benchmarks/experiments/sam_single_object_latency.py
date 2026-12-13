@@ -34,9 +34,9 @@ from models.storage import sha256, verify_download
 from tinysegment.pipeline import default_pruned_checkpoint, load_stage
 
 if __package__:
-    from .first_mask import first_mask
+    from .sam_first_mask import first_mask
 else:  # Also support running this file directly.
-    from first_mask import first_mask
+    from sam_first_mask import first_mask
 
 ROOT = Path(__file__).resolve().parents[2]
 COCO = ROOT / '.runtime/coco'
@@ -199,7 +199,7 @@ def main():
                     threads=1, warmups_per_backend=WARMUPS, rounds=ROUNDS, seed=SEED,
                     workload='sam_rgb_and_box_to_first_mask', inputs=manifest,
                     sam_calibration=SAM_CALIBRATION, benchmark_sha256=sha256(__file__),
-                    first_mask_sha256=sha256(Path(__file__).with_name('first_mask.py')),
+                    first_mask_sha256=sha256(Path(__file__).with_name('sam_first_mask.py')),
                     compiled_modules=['SAM backbone stage 3 and 4 entry blocks'],
                     int8_segmenter_variant=PRUNED_INT8_VARIANT, programs=programs,
                     checkpoints={'pruned_segmenter': models['pytorch_fp32'].metadata['pruned']['sha256']},

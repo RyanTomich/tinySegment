@@ -1,6 +1,6 @@
 """Compare CLIP text encoders on one CPU thread.
 
-The timed region is ``text.encode``. JPEG-to-mask timing stays on ``python -m benchmarks.latency``.
+The timed region is ``text.encode``. JPEG-to-mask timing stays on ``python -m benchmarks.pipeline_latency``.
 Accuracy is the cosine of each prompt with original CLIP and the bus-fixture detections
 that those embeddings produce. TinyCLIP embeddings do not yield a person box on that
 fixture at the benchmark's confidence, so the end-to-end boundary is undefined for it.
@@ -21,8 +21,8 @@ import torch
 
 from tinysegment.pipeline import VARIANTS as PIPELINE_VARIANTS, load_stage
 
-VARIANTS = ('baseline', 'tinyclip', 'int16', 'int8', 'xnnpack_int8', 'pruned', 'pruned_int8')
-COMPILED = {'tinyclip_int8', 'xnnpack_int8'}
+VARIANTS = ('baseline', 'tinyclip', 'int16', 'int8', 'xnnpack_int8', 'pruned', 'pruned_int8', 'pruned_xnnpack_int8')
+COMPILED = {'tinyclip_int8', 'xnnpack_int8', 'pruned_xnnpack_int8'}
 LABELS = ('person', 'bus', 'car')
 
 

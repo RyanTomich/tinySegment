@@ -77,11 +77,11 @@ _TOOLS = {}
 
 
 def default_coco_root():
-    """``$COCO_ROOT``, else the COCO cache of the shared evaluation (``evaluation.coco.CACHE``)."""
+    """``$COCO_ROOT``, else the COCO cache of the shared evaluation (``evaluation.sam_coco_evaluate.CACHE``)."""
     configured = os.environ.get('COCO_ROOT')
     if configured:
         return Path(configured).expanduser()
-    from models.efficientvit_sam_l0.evaluation.coco import CACHE
+    from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import CACHE
     return CACHE
 
 

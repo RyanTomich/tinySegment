@@ -4,8 +4,8 @@ from io import StringIO
 import unittest
 from unittest.mock import Mock, patch
 
-from benchmarks.experiments import single_object as bench
-from benchmarks.experiments.first_mask import first_mask
+from benchmarks.experiments import sam_single_object_latency as bench
+from benchmarks.experiments.sam_first_mask import first_mask
 
 
 class SingleObjectBenchmarkTests(unittest.TestCase):
@@ -13,7 +13,7 @@ class SingleObjectBenchmarkTests(unittest.TestCase):
         sam = Mock()
         image, box = object(), object()
         ends = []
-        with patch('benchmarks.experiments.first_mask.perf_counter_ns', side_effect=[100, 150]) as clock:
+        with patch('benchmarks.experiments.sam_first_mask.perf_counter_ns', side_effect=[100, 150]) as clock:
             result = first_mask(sam, image, box, stage_ends=ends)
             self.assertIs(result, sam.predictor.predict.return_value)
             sam.predictor.set_image.assert_called_once_with(image)

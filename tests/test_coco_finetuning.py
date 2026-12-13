@@ -54,7 +54,7 @@ class BundleTests(unittest.TestCase):
     def test_one_training_image_to_generic_validation(self):
         from argparse import Namespace
         from PIL import Image
-        from models.efficientvit_sam_l0.evaluation import coco as evaluation
+        from models.efficientvit_sam_l0.evaluation import sam_coco_evaluate as evaluation
         from models.efficientvit_sam_l0.finetuning import load_bundle, train
 
         # Exercise both train and val code paths with distinct synthetic image IDs.
