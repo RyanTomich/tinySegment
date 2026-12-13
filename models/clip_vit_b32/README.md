@@ -1,6 +1,6 @@
 # CLIP ViT-B/32
 
-YOLO-World scores image regions against the normalized 512-d vector from the original CLIP text encoder. The variants below keep that contract. Baseline CLIP remains the pipeline default. Each variant's build and loader live in its own directory.
+YOLO-World scores image regions against the normalized 512-d vector from the original CLIP text encoder. The variants below keep that contract. The website and pipeline latency benchmark default to `pruned_xnnpack_int8`. Standalone `encode-text` defaults to `baseline`. Each variant's build and loader live in its own directory.
 
 | Variant | What it changes |
 | --- | --- |
@@ -10,6 +10,7 @@ YOLO-World scores image regions against the normalized 512-d vector from the ori
 | [`xnnpack_int8`](xnnpack_int8/README.md) | INT8 text body lowered with XNNPACK. Dynamic activation scales |
 | [`pruned`](pruned/README.md) | Six of the twelve text blocks, distilled back onto original CLIP, kept in FP32 |
 | [`pruned_int8`](pruned_int8/README.md) | The `pruned` weights, then weight-only INT8 |
+| [`pruned_xnnpack_int8`](pruned_xnnpack_int8/README.md) | Same distilled six blocks compiled for XNNPACK. See the linked CPU latency and COCO comparison. |
 | [`tinyclip`](tinyclip/README.md) | TinyCLIP ViT-39M/16 Text-19M. A different embedding space |
 | [`tinyclip_int8`](tinyclip_int8/README.md) | TinyCLIP text and vision towers lowered with XNNPACK |
 
@@ -17,7 +18,7 @@ The text tower inside `ViT-B-32.pt` is 242.0 MiB of FP32 weights: a 96.5 MiB tok
 
 ## Text encoding
 
-`python -m benchmarks.clip_text tests/fixtures/bus.jpg person` compares the registered encoders on one thread, with 5 warmups and 30 samples. The starting encoder rotates each sample. This run loads the XNNPACK program, so it sets the ExecuTorch threadpool to 1. Compare rows within this run only.
+`python -m benchmarks.clip_text_latency tests/fixtures/bus.jpg person` compares the registered encoders on one thread, with 5 warmups and 30 samples. The starting encoder rotates each sample. This run loads the XNNPACK program, so it sets the ExecuTorch threadpool to 1. Compare rows within this run only.
 
 Detections use the bus fixture, confidence 0.25, IoU 0.7, and image size 640. Cosine is against original CLIP.
 
@@ -41,7 +42,7 @@ CPU: Intel64 Family 6 Model 186 Stepping 2, Windows 11.
 
 ## Full pipeline
 
-`python -m benchmarks.latency tests/fixtures/bus.jpg person --clip-variant pruned_int8` runs that encoder with the pipeline defaults: `xnnpack_int8` YOLO and `pruned_int8_stage3_stage4` SAM. The baseline row is `--clip-variant baseline --detector-variant baseline --segmenter-variant baseline`. Both use one CPU thread, 5 warmups, and 30 samples. The end-to-end median is a separate pass from the stage medians. XNNPACK YOLO letterboxes to 640×480. Baseline YOLO letterboxes to 640×640.
+`python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person --clip-variant pruned_int8` runs that encoder with the pipeline defaults: `xnnpack_int8` YOLO and `pruned_int8_stage3_stage4` SAM. The baseline row is `--clip-variant baseline --detector-variant baseline --segmenter-variant baseline`. The historical measurements below used one CPU thread, 5 warmups and 30 samples. The current runner uses one warmup and defaults to 15 samples. The end-to-end median is a separate pass from the stage medians. XNNPACK YOLO letterboxes to 640×480. Baseline YOLO letterboxes to 640×640.
 
 | Stage | Baseline median | Baseline p95 | Pipeline median | Pipeline p95 |
 | --- | ---: | ---: | ---: | ---: |

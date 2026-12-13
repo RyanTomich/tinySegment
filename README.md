@@ -1,45 +1,129 @@
 # TinySegment
 
-TinySegment turns a text prompt and an image into object masks using CLIP, YOLO-World, and EfficientViT-SAM. Each stage runs independently, so you can replace one model and try it in the same pipeline.
+TinySegment finds objects in an image and draws a mask for each match. [Try a spoken command on the website](#run-the-website) or [measure latency on a local image](#benchmark-latency).
 
-## Quickstart
+## Models
 
-The full CPU pipeline defaults to baseline CLIP, the XNNPACK INT8 YOLO detector, and `pruned_int8_stage3_stage4` SAM. Spoken input uses baseline Moonshine. The latency and cache benchmarks start with text. Run the full pipeline in the ExecuTorch environment with both compiled bundles and the matching `efficientvit_sam_l0/pruned/prune50/best/model.pt` under the active weights root. The [deployment guide](src/tinysegment/demo/README.md#run-with-the-compiled-detector-and-pruned-sam) lists the three assets.
+The website and benchmark share these CPU models. Only the website uses Moonshine.
 
-**Start the website.** From the repo root, set up the vision stages and Moonshine speech recognition. The baseline lock is validated on macOS arm64.
+| Stage        | Model                       | Default variant                                                               | What it does                                                                     |
+| ------------ | --------------------------- | ----------------------------------------------------------------------------- | -------------------------------------------------------------------------------- |
+| Speech       | Moonshine Tiny Streaming EN | [`baseline`](models/moonshine_tiny_streaming_en/baseline/)                    | Transcribes the spoken command                                                   |
+| Text         | CLIP ViT-B/32               | [`pruned_xnnpack_int8`](models/clip_vit_b32/pruned_xnnpack_int8/)             | Encodes the prompt with six distilled INT8 blocks                                |
+| Detection    | YOLO-World v2 Small         | [`xnnpack_int8`](models/yolo_world_v2_small/xnnpack_int8/)                    | Finds boxes using an INT8 backbone and the original detection head               |
+| Segmentation | EfficientViT-SAM L0         | [`pruned_int8_stage3_stage4`](models/efficientvit_sam_l0/int8_stage3_stage4/) | Turns boxes into masks using a pruned encoder with INT8 blocks in stages 3 and 4 |
+
+## Installation
+
+Use Python 3.12. The dependency lock was validated on macOS arm64. Run the commands from the repository root and reactivate the environment in each new terminal.
 
 ```sh
+git clone https://github.com/RyanTomich/tinySegment.git
+cd tinySegment
 python3.12 -m venv .venv
 source .venv/bin/activate
 python models/yolo_world_v2_small/baseline/restore_source.py
 python -m pip install -r requirements.lock
 python -m pip install --no-build-isolation -e '.[speech]'
 python -m pip install executorch==1.6.0 torchao==0.18.0
+```
+
+### Get the weights
+
+Choose **one** path. Both use `models/` by default. Set `TINYSEGMENT_WEIGHTS_DIR` before setup to use a different directory. For benchmarks alone, omit `--speech`.
+
+**If you have the v1 bundle**, place `tinysegment-pipeline-v1.zip` in `outputs/` and run the following command.
+
+```sh
+tinysegment setup-weights --pipeline --speech
+```
+
+This downloads the original checkpoints and verifies the [optimized files](models/pipeline-v1.json) before installing them. You can also pass a ZIP path or HTTPS URL after `--pipeline`. There is no public release yet.
+
+**Without the bundle**, build all three variants from the original weights. The builders download COCO calibration data, including 768 training images for SAM. The v1 SAM checkpoint received additional distillation, so local builds can produce different masks.
+
+```sh
 tinysegment setup-weights --speech
+python -m pip install --no-build-isolation -e '.[eval]'
+python -m models.clip_vit_b32.pruned_int8.build
+python -m models.clip_vit_b32.pruned_xnnpack_int8.build
+python -m models.yolo_world_v2_small.xnnpack_int8.build --coco-root .runtime/coco
+python -m models.efficientvit_sam_l0.pruned.calibration setup --coco-root .runtime/coco
+sam_root="${TINYSEGMENT_WEIGHTS_DIR:-models}/efficientvit_sam_l0/pruned/prune50"
+python -m models.efficientvit_sam_l0.pruned.build --name best \
+  --config models/efficientvit_sam_l0/pruned/prune50.json --coco-root .runtime/coco \
+  --out-root "$sam_root"
+python -m models.efficientvit_sam_l0.int8_stage3_stage4.build --coco-root .runtime/coco \
+  --pruned-checkpoint "$sam_root/best/model.pt"
+```
+
+**Verify the vision models** before starting the website. Expect a detection count, a timing table and a CSV path.
+
+```sh
+python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person --samples 1
+```
+
+## Run the website
+
+```sh
 tinysegment demo
 ```
 
-Open [the local website](http://127.0.0.1:8766) and say “hey Bob, find my keys.” The page shows the camera, the recognized target, and the latest segmentation. For a USB-connected or onboard Reachy, follow the [robot launch instructions](src/tinysegment/demo/README.md#robot). Stop the server with Ctrl+C.
+Open [127.0.0.1:8766](http://127.0.0.1:8766), allow camera and microphone access, and say **“Hey Bob, find my keys.”** The page shows the recognized object and masks on the latest frame. A robot connection warning is normal on a laptop. Press Ctrl+C to stop.
 
-**Profile pipeline latency.** From the checkout root, run one image and prompt with the models loaded on one CPU thread.
+<details>
+<summary>See the demo with the bundled bus image and the prompt “person”</summary>
+
+![TinySegment showing the bus image and four detected people highlighted in blue](src/tinysegment/demo/preview.png)
+
+</details>
+
+**Optional Reachy setup.** For USB hardware, run `python -m pip install reachy_mini` and start `reachy-mini-daemon` in a separate terminal before launching the demo. See the [robot guide](src/tinysegment/demo/README.md#robot).
+
+## Benchmark latency
+
+One command measures **end-to-end latency and every vision stage**. Replace the image and prompt as needed. Quote multiword prompts and use `--samples 30` to change the sample count.
 
 ```sh
-python -m benchmarks.latency tests/fixtures/bus.jpg person
+python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person
 ```
 
-The profiler prints median end-to-end latency over three measured runs and ranks the five stages by median time. Each run starts with resident models and an empty CLIP embedding cache. Use `--samples N` to change the run count and `--warmups N` to change the five untimed warmup runs.
+The benchmark loads the models once and runs one warmup, then 15 samples per pass on one CPU thread. One pass times opening the image through returning all masks. A separate pass times each stage. Both exclude speech and model loading.
 
-To measure one query across frames, append `--next-image PATH` for each subsequent image in order. For example, with three local images:
+The v1 bundle found four people in this example run on macOS arm64.
+
+```text
+Stage                  Median (ms)
+End-to-end                  343.33
+SAM image encoding          181.89
+SAM mask decoding            98.82
+YOLO detection               51.75
+CLIP text encoding            4.00
+Image loading                 1.95
+```
+
+To compare with the original models on the same input, select all three baselines.
 
 ```sh
-python -m benchmarks.latency frame1.jpg person --next-image frame2.jpg --next-image frame3.jpg
+python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person \
+  --clip-variant baseline --detector-variant baseline --segmenter-variant baseline
 ```
 
-Use `--next-request IMAGE QUERY` to switch queries within the same run. Each image uses the most recent query until another is supplied. Consecutive identical queries reuse the CLIP embedding. The summary lists each position’s median latency, detection count and cache hits, followed by the median of the per-run summed request times.
+Raw timings go to `outputs/benchmarks/latency-*/measurements.csv`. See the [benchmark guide](benchmarks/README.md) for CSV fields, repeated prompts, multi-frame runs and accuracy evaluation.
 
-Each request writes one CSV row under `outputs/benchmarks/<run>/measurements.csv`. Use `--output PATH` to choose a new file. The independent `total` pass times opening the image through returning all masks and their union. The `stages` pass times image loading, CLIP, YOLO detection, SAM image encoding, and SAM decoding across all boxes. Durations are nanoseconds. A cache hit records zero CLIP time in the stages pass. Zero detections record zero SAM time. Match rows by `sample` (run number) and `image_position` (one-based).
+## Architecture
 
-**Run each stage** on the bundled bus image. CLIP encodes `person`, YOLO-World finds matching boxes, and SAM turns those boxes into masks.
+```text
+Speech → Moonshine → prompt → CLIP → embedding
+Image + embedding → YOLO-World → boxes
+Image + boxes → EfficientViT-SAM → masks
+```
+
+[Pipeline code](src/tinysegment/pipeline.py) selects defaults in `PIPELINE_VARIANTS`, loads the three vision stages in `load_models()` and passes boxes to SAM in `segment_image()`. The [CLI](src/tinysegment/cli.py), [website](src/tinysegment/demo/) and [benchmarks](benchmarks/) share these stages. Each [model family](models/) keeps the original loader in `baseline/` and each variant in a sibling directory.
+
+## Contributor guide
+
+Save the input to the stage you are changing. These standalone commands use the baseline models, so you can reuse embeddings or boxes while comparing variants.
 
 ```sh
 tinysegment encode-text person --output outputs/text.npz
@@ -47,53 +131,13 @@ tinysegment detect tests/fixtures/bus.jpg --embeddings outputs/text.npz --output
 tinysegment segment tests/fixtures/bus.jpg --boxes outputs/boxes.json --output outputs/masks.npz
 ```
 
-**Try the experimental CPU segmenter.** Build `int8_stage3_stage4` locally from baseline SAM, then run it on the same image. Use the separate Python 3.12 environment from the [ExecuTorch setup and build recipe](models/efficientvit_sam_l0/int8_stage3_stage4/README.md).
+To add a variant, follow the [INT8 SAM example](models/efficientvit_sam_l0/int8_stage3_stage4/), preserve the stage interface and register its loader in `VARIANTS`. Select it with `--variant NAME` on the standalone command or the corresponding stage flag in the benchmark.
 
 ```sh
-python -m models.efficientvit_sam_l0.int8_stage3_stage4.build
-python -m benchmarks.latency tests/fixtures/bus.jpg person --segmenter-variant int8_stage3_stage4
+python -m unittest discover -s tests
+TINYSEGMENT_INTEGRATION=1 python -m unittest discover -s tests
 ```
 
-**Try the XNNPACK CPU detector.** In the same ExecuTorch environment, build the YOLO backbone from representative calibration JPEGs. The loader uses the compiled backbone and the matching PyTorch checkpoint for the prompt-conditioned detection head.
+To package an existing v1 installation, run `python -m models.pipeline_bundle`. It verifies the files and writes `outputs/tinysegment-pipeline-v1.zip`.
 
-```sh
-python -m models.yolo_world_v2_small.xnnpack_int8.build /path/to/calibration/*.jpg
-python -m benchmarks.latency tests/fixtures/bus.jpg person --detector-variant xnnpack_int8
-```
-
-The detector accepts **640 × 480** and **320 × 256** tensors (height × width after letterboxing). The website and latency benchmark use the first shape for this detector. The earlier [standalone ONNX experiment](models/yolo_world_v2_small/int8/) includes its own export, benchmark, and evaluation scripts.
-
-For an existing custom weights root, move the complete `yolo_world_v2_small/int8/artifacts/xnnpack/` directory to `yolo_world_v2_small/xnnpack_int8/artifacts/`. Both compiled programs and their manifest can be reused directly.
-
-To measure the all-PyTorch baseline, supply `--detector-variant baseline --segmenter-variant baseline`.
-
-**Compare SAM backends.** In the ExecuTorch environment, compare PyTorch FP32, XNNPACK FP32, and XNNPACK INT8 using the same prune50 checkpoint. Every backend gets the same three decoded RGB images and their fixed COCO bird boxes. Six rounds per image balance execution order. To select another pruned checkpoint, supply `--pruned-checkpoint PATH` and its matching INT8 programs in the active weights root.
-
-```sh
-python -m benchmarks.experiments.single_object
-```
-
-The 108 measurements cover SAM image encoding and decoding one mask. The console reports median total and stage latencies and speedup over PyTorch FP32. The adjacent `run.json` records the box coordinates, checkpoint hash, compiled program hashes, CPU, and software versions.
-
-## Architecture
-
-| Location | What lives here |
-| --- | --- |
-| `src/tinysegment/` | Website launcher, stage commands, and shared vision pipeline |
-| `src/tinysegment/demo/` | Website, camera and speech capture, and Reachy control |
-| `benchmarks/` | Pipeline latency profiler and three-backend timing experiment |
-| `models/<family>/baseline/` | Original model source or runtime adapter, loader, and download manifest |
-| `models/<family>/<variant>/` | Experimental model changes, build recipe, and loader |
-
-Downloaded weights and built programs live in each baseline or variant’s Git-ignored `artifacts/` directory.
-
-## How to edit
-
-**Change the pipeline.** Edit `segment_image()` in [pipeline.py](src/tinysegment/pipeline.py) to change how detector boxes reach SAM. The website processes spoken object commands in [demo/app.py](src/tinysegment/demo/app.py).
-
-**Add a SAM variant.**
-
-1. Create a directory beside `models/efficientvit_sam_l0/baseline/` with your changes, build recipe, and loader. Follow the [INT8 SAM example](models/efficientvit_sam_l0/int8_stage3_stage4/).
-2. Have the loader return a segmenter with the baseline’s `segment(image, boxes)` interface. Register the loader by name in `pipeline.py` under `VARIANTS["segmenter"]`.
-3. Pass `--variant NAME` to `tinysegment segment` or `--segmenter-variant NAME` to `tinysegment demo`. Compare variants on the same image and detector boxes with the standalone segment command.
-4. Measure box-prompted mask accuracy on the fixed 1,000-image COCO validation split using the [SAM evaluation commands](models/efficientvit_sam_l0/evaluation/README.md).
+See [AGENTS.md](AGENTS.md) for stage contracts, packaging and contribution conventions.

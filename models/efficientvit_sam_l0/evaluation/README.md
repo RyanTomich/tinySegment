@@ -1,6 +1,6 @@
 # EfficientViT-SAM L0 evaluation
 
-Use `coco` to measure box-prompted mask accuracy and `quantization_trace` to inspect the INT8 encoder blocks.
+Use `sam_coco_evaluate` to measure box-prompted mask accuracy and `quantization_trace` to inspect the INT8 encoder blocks.
 
 ## COCO mask accuracy
 
@@ -12,13 +12,13 @@ From the checkout root, use the baseline environment for baseline SAM or the var
 
 ```sh
 python -m pip install --no-build-isolation -e '.[eval]'
-python -m models.efficientvit_sam_l0.evaluation.coco setup
-python -m models.efficientvit_sam_l0.evaluation.coco run --all-variants
+python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate setup
+python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate run --all-variants
 ```
 
 Setup fetches the official COCO 2017 annotations archive, verifies the SHA-256 of the validation instance annotations, and downloads only the selected JPEGs. It reuses existing files and checks that each image decodes at its annotated dimensions. The default data root is `models/data/coco2017/` in a checkout, or `~/.cache/tinysegment/coco` in a wheel installation. Set `COCO_ROOT` to reuse another location. For whole-archive setup and the full validation and training workflow, see the [fine-tuning implementation plan](../finetuning/README.md). To use your own copy, pass `--coco-root DIR` to both commands, where `DIR` contains `annotations/instances_val2017.json` and `val2017/`. Scoring works offline.
 
-The default `run` evaluates baseline alone. Repeat `--variant NAME` to compare selected registered variants. A variant without default weights, such as `pruned`, needs `--checkpoint pruned=PATH`. `--all-variants` skips it unless that flag is given. To compare several pruned checkpoints at once, use [`pruned/evaluate.py`](../pruned/README.md#evaluation-evaluatepy-run_designpy-sweeppy). Use `--weights-dir DIR` for an alternate model store and `--threads N` to set CPU inference threads (default 1).
+The default `run` evaluates baseline alone. Repeat `--variant NAME` to compare selected registered variants. A variant without default weights, such as `pruned`, needs `--checkpoint pruned=PATH`. `--all-variants` skips it unless that flag is given. To compare several pruned checkpoints at once, use [`pruned/sam_pruning_evaluate.py`](../pruned/README.md#evaluation-sam_pruning_evaluatepy-run_designpy-sweeppy). Use `--weights-dir DIR` for an alternate model store and `--threads N` to set CPU inference threads (default 1).
 
 | Split | Images | Selection |
 | --- | ---: | --- |
@@ -53,7 +53,7 @@ Register the loader under `VARIANTS["segmenter"]` to use the CLI. An unregistere
 
 ```python
 import torch
-from models.efficientvit_sam_l0.evaluation.coco import load_dataset, score_segmenter
+from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import load_dataset, score_segmenter
 
 dataset = load_dataset(split="fixed1000")
 with torch.inference_mode():

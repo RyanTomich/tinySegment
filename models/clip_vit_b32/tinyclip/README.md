@@ -17,7 +17,7 @@ tinysegment run tests/fixtures/bus.jpg person --clip-variant tinyclip --output o
 Text-encoding latency uses one CPU thread, five warmups, and 30 measured `encode` calls, alternating which model runs first. The bus fixture's `person` prompt produces no TinyCLIP detection at the benchmark confidence, so JPEG-to-mask is not defined for this variant.
 
 ```sh
-python -m benchmarks.clip_text tests/fixtures/bus.jpg person --variants baseline tinyclip
+python -m benchmarks.clip_text_latency tests/fixtures/bus.jpg person --variants baseline tinyclip
 ```
 
 The paired run against the other CLIP variants is in [the CLIP comparison](../README.md).
@@ -26,5 +26,5 @@ Static INT8 exports the text tower and the vision tower, including the patch con
 
 ```sh
 python -m models.clip_vit_b32.tinyclip_int8.build
-python -m benchmarks.clip_text tests/fixtures/bus.jpg person
+python -m benchmarks.clip_text_latency tests/fixtures/bus.jpg person
 ```

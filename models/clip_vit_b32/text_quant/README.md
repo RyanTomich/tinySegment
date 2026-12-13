@@ -31,7 +31,7 @@ Each loader reads only its artifact directory. It does not open `ViT-B-32.pt` ag
 
 ## JPEG to first mask
 
-`python -m benchmarks.latency tests/fixtures/bus.jpg person` for each quantized variant, because each one still returns a `person` box. Same fixture, one thread, 5 warmups, 30 samples. Baseline, INT16, and INT8 do not reset the ExecuTorch threadpool. The XNNPACK run does, so its milliseconds are not a paired comparison with the other three. The mask path is dominated by detection and SAM; the CLIP stage is a small slice of it.
+`python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person` for each quantized variant, because each one still returns a `person` box. Same fixture, one thread, 5 warmups, 30 samples. Baseline, INT16, and INT8 do not reset the ExecuTorch threadpool. The XNNPACK run does, so its milliseconds are not a paired comparison with the other three. The mask path is dominated by detection and SAM; the CLIP stage is a small slice of it.
 
 | Variant | Median | p95 |
 | --- | ---: | ---: |

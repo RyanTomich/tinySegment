@@ -1,33 +1,37 @@
 # TinySegment demo
 
-`tinysegment demo` serves a page on `127.0.0.1:8766`. Say “hey Bob”, then name an object. The page shows the laptop camera, the line Moonshine is writing, the object taken from the finished line, and the segmentation mask.
+Complete the [installation and weight setup](../../../README.md#installation) with speech enabled. Run these commands from the repository root.
 
 ```sh
-python -m pip install --no-build-isolation -e '.[speech]'
-tinysegment setup-weights --speech
-python -m pip install reachy_mini
+source .venv/bin/activate
 tinysegment demo
 ```
 
+Open [the website](http://127.0.0.1:8766) and say **“Hey Bob, find my keys.”** The Python process needs access to your camera and microphone. If the wrong webcam opens, stop the server with Ctrl+C and try `tinysegment demo --camera 1`.
+
 ## What the page does
 
-The microphone gate drops quiet audio. Three controls change that gate without a restart: level threshold, silence that ends an utterance, and the shortest burst that counts as speech. While the gate is open, Moonshine revises the current line and the page replaces that text. When silence closes the utterance, the finished line is checked for `hey Bob`.
+Moonshine updates the transcript while you speak. After a pause, the demo looks for “hey Bob” and extracts an object from the finished line. “Where are my keys?” and “help me find my keys” both yield `keys`.
 
-`where are my keys?` and `help me find my keys` both become `keys`. That word is the CLIP prompt. YOLO-World and baseline SAM run on the newest camera frame, once per new object, and the mask is drawn over the image.
+Each spoken object command makes the [vision models](../../../README.md#models) segment the newest frame, even when you repeat the same target. The mask stays on that snapshot until the next command. An empty detection leaves the image unchanged.
+
+If speech is cut short or ignored, adjust the level threshold, silence duration and minimum speech duration under **Microphone**. If vision fails to load, run the [installation check](../../../README.md#get-the-weights) in the same environment.
 
 ## Robot
 
-Head motion uses `ReachyMini.look_at_image` on the mask centroid. That call needs a Reachy daemon already running on localhost, either hardware, MuJoCo, or mockup. This demo does not start the daemon.
+For a USB-connected Reachy Mini, start the hardware daemon in one terminal.
 
-- When a Reachy daemon is connected, the page shows the robot camera and the head turns toward the mask centroid. The body yaws with the head, which is the SDK default, so the robot swivels to face the object.
-- With no daemon, the page uses the laptop camera and keeps a warning that the head will not move. Start the hardware daemon before `tinysegment demo` when the robot is plugged in over USB: `reachy-mini-daemon`.
-- An empty mask does not move the head.
+```sh
+source .venv/bin/activate
+python -m pip install reachy_mini
+reachy-mini-daemon
+```
 
-## Design decisions
+Leave the daemon running and launch the website in another terminal.
 
-- The wake name is `Bob`, not `Reachy`. The streaming checkpoint was not reliably hearing `Reachy`. The name is one constant in `focus.py`. The demo also sets Moonshine's keyterm list to `Bob`. The baseline video command still boosts `Reachy`.
-- The object is a rule, not a language model. It strips a short list of question frames and keeps the span after `my` or `the`. The two example sentences are tested. Longer or unusual phrasing will miss.
-- Speech on the page is the streaming line, not the offline whole-clip benchmark. The benchmark still uses `transcribe_without_streaming`.
-- Segmentation runs when the object changes, not on every frame. A live mask that tracked a moving object would spend a core continuously. That can be added after user testing.
-- The picture comes from the Reachy camera when the daemon is connected, so the pixel sent to `look_at_image` is in that camera. The laptop camera is only the fallback when no daemon is running.
-- Library thread pools are left at their defaults. Capping Moonshine, PyTorch, and OpenBLAS to one thread each is a later pass for the four-core robot.
+```sh
+source .venv/bin/activate
+tinysegment demo
+```
+
+The demo connects to an existing local daemon. With a robot camera available, it uses that camera and turns the head toward the mask centroid. An empty mask leaves the head in place. Without a daemon, the website uses the laptop camera and displays a warning.

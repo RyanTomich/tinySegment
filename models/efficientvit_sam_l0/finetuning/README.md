@@ -18,7 +18,7 @@ Use `--split both` to prepare both together. From a clean root the downloads tot
 The scorer accepts any object implementing `segment(image, boxes)` with boolean full-resolution masks and one score per box in the input order. `validate_segmenter` loads the offline validation split and passes it and the supplied object to `score_segmenter`. Loader selection, training data, checkpoints, and program paths belong to the caller. The existing CLI can compare registered variants and a portable trained bundle in one report. It writes per-object IoUs, size groups, split identity, model hashes and counts to `runs/sam/.../quality.json`.
 
 ```sh
-python -m models.efficientvit_sam_l0.evaluation.coco run \
+python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate run \
   --split full-held-out --variant baseline --variant pruned \
   --checkpoint pruned=/path/to/pruned/model.pt
 ```
@@ -43,14 +43,14 @@ python -m models.efficientvit_sam_l0.finetuning.train \
 python -m models.efficientvit_sam_l0.finetuning.train \
   --checkpoint /path/to/pruned/model.pt --output runs/sam/qat-full
 
-python -m models.efficientvit_sam_l0.evaluation.coco run \
+python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate run \
   --split full-held-out --variant baseline --bundle runs/sam/qat-full/bundle
 ```
 
 The same Python entry point accepts a prototype, a loaded baseline, or the exported model.
 
 ```python
-from models.efficientvit_sam_l0.evaluation.coco import validate_segmenter
+from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import validate_segmenter
 from models.efficientvit_sam_l0.finetuning import load_bundle
 
 model = load_bundle("runs/sam/qat-full/bundle")
@@ -62,5 +62,5 @@ Before spending a full epoch, exercise the training-to-validation path with a sy
 
 ```sh
 TINYSEGMENT_QAT_TEST_CHECKPOINT=/path/to/pruned/model.pt \
-  python -m unittest discover -s tests -p test_coco_finetuning.py
+  python -m unittest discover -s tests -p test_integration.py
 ```

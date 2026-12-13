@@ -6,7 +6,7 @@ This variant exports the TinyCLIP vision tower and the text transformer to XNNPA
 
 ```sh
 python -m models.clip_vit_b32.tinyclip_int8.build
-python -m benchmarks.clip_text tests/fixtures/bus.jpg person
+python -m benchmarks.clip_text_latency tests/fixtures/bus.jpg person
 ```
 
-`benchmarks.clip_text` times `encode` for baseline CLIP, fp32 TinyCLIP, and this variant on one thread. After the timed samples it records program sizes, `person` embedding cosines, and detection counts for `person`, `bus`, and `car` on the bus image.
+`benchmarks.clip_text_latency` times `encode` for baseline CLIP, fp32 TinyCLIP, and this variant on one thread. After the timed samples it records program sizes, `person` embedding cosines, and detection counts for `person`, `bus`, and `car` on the bus image.

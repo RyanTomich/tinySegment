@@ -10,12 +10,12 @@ Use the baseline Python 3.12 environment with the speech extra installed. The de
 python -m pip install --no-build-isolation -e '.[speech]'
 tinysegment setup-weights --speech
 python -m pip install datasets av
-python -m models.moonshine_tiny_streaming_en.evaluation.benchmark --limit 16
-python -m models.moonshine_tiny_streaming_en.evaluation.benchmark --limit 16 --single-thread
+python -m models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate --limit 16
+python -m models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate --limit 16 --single-thread
 ```
 
 ```sh
-python -m models.moonshine_tiny_streaming_en.evaluation.benchmark --manifest clips.jsonl
+python -m models.moonshine_tiny_streaming_en.evaluation.moonshine_speech_evaluate --manifest clips.jsonl
 ```
 
 A manifest line is `{"audio": "clip.wav", "text": "the reference"}`. The command checks the eight files in `baseline/artifacts/` against the speech manifest and prints the table. `--single-thread` sets `MOONSHINE_ORT_SINGLE_THREAD=1` before the native sessions are created, so ONNX Runtime stays on the calling thread.

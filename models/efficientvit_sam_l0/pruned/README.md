@@ -70,7 +70,7 @@ The pipeline registers the variant as `pruned`:
 ```sh
 tinysegment segment tests/fixtures/bus.jpg --boxes outputs/boxes.json \
   --variant pruned --checkpoint runs/pruning/models/<name>/model.pt --output outputs/pruned.npz
-python -m benchmarks.latency tests/fixtures/bus.jpg person --segmenter-variant pruned \
+python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person --segmenter-variant pruned \
   --segmenter-checkpoint runs/pruning/models/<name>/model.pt
 ```
 
@@ -220,12 +220,12 @@ Example: halve the four stage-4 local MBConvs, drop two units by block influence
 
 The held-out diagnostic is an embedding-level check on train2017 images. Accuracy claims come from the COCO benchmark below.
 
-## Evaluation (`evaluate.py`, `run_design.py`, `sweep.py`)
+## Evaluation (`sam_pruning_evaluate.py`, `run_design.py`, `sweep.py`)
 
-Pruned models are scored with the shared box-prompted COCO val2017 benchmark in [`../evaluation/`](../evaluation/README.md). It uses the same splits (`legacy100`, `fixed1000`, `full-held-out`), dataset checks, scorer (`coco.score_segmenter`) and report format. The pruned numbers are therefore directly comparable with `evaluation.coco run` and with the INT8 reference there. `evaluate.py` adds three things that the benchmark CLI does not do for unregistered checkpoints.
+Pruned models are scored with the shared box-prompted COCO val2017 benchmark in [`../evaluation/`](../evaluation/README.md). It uses the same splits (`legacy100`, `fixed1000`, `full-held-out`), dataset checks, scorer (`sam_coco_evaluate.score_segmenter`) and report format. The pruned numbers are therefore directly comparable with `evaluation.sam_coco_evaluate run` and with the INT8 reference there. `sam_pruning_evaluate.py` adds three things that the benchmark CLI does not do for unregistered checkpoints.
 
 * It loads `model.pt` files directly. `--model` can be repeated, and each model is named after its directory.
-* It can reuse a saved baseline score with `--reference QUALITY_JSON`, instead of scoring the baseline again with `--baseline`. Any report with a `baseline` entry works, including one from `evaluation.coco run`. Its split, manifest and annotation hashes must match.
+* It can reuse a saved baseline score with `--reference QUALITY_JSON`, instead of scoring the baseline again with `--baseline`. Any report with a `baseline` entry works, including one from `evaluation.sam_coco_evaluate run`. Its split, manifest and annotation hashes must match.
 * It adds a paired comparison with the baseline to each model's `comparison` field. For each size group, this records the mean per-instance IoU difference in points and its 95% normal-approximation confidence interval.
 
 `run_design.py` builds each recovery row and scores it into `runs/pruning/eval/<design>--<row>--<split>/quality.json`. It scores the baseline once per split into `runs/pruning/eval/baseline--<split>/`. `sweep.py` reads those reports. Its stopping limit is the baseline's measured all-instance mIoU on the split minus `--max-drop` (2 points by default), unless `--limit` is given. Build calibration uses train2017 images and the benchmark uses val2017 images, so the two sets never overlap.
@@ -234,7 +234,11 @@ Pruned models are scored with the shared box-prompted COCO val2017 benchmark in 
 
 ## Tests
 
-`tests/test_pruning_surgery.py` (run with `configure_light`) checks the following:
+The [dataset tests](../../../tests/test_datasets.py) cover calibration integrity and split selection. The [variant tests](../../../tests/test_variants.py) check that compiled SAM programs match the pruned checkpoint. See the [fine-tuning guide](../finetuning/README.md) for the optional train, export and validation test.
+
+### Additional manual checks
+
+When changing pruning surgery, check the following.
 
 * The architecture equals upstream and the checkpoint keys and shapes.
 * Group counts are correct.
@@ -245,7 +249,7 @@ Pruned models are scored with the shared box-prompted COCO val2017 benchmark in 
 * A mixed spec survives an exact save and load round trip.
 * The `pruned` variant segments the bus fixture through the predictor.
 
-`tests/test_pruning_recovery.py` (run with `configure_light`, on 1 to 4 images; it skips without the weights or the COCO subset) checks the following:
+When changing recovery, use the weights and one to four COCO images to check the following.
 
 * Preprocessing equals the predictor's, and the low-res target aligns with `postprocess_masks`.
 * Missing and mismatched images raise.
