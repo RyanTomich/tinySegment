@@ -13,7 +13,13 @@ from tinysegment.pipeline import VARIANTS, load_stage
 
 class PrunedClipInt8Tests(unittest.TestCase):
     def test_variant_is_registered(self):
+        self.assertIn('pruned', VARIANTS['clip'])
         self.assertIn('pruned_int8', VARIANTS['clip'])
+
+    def test_missing_fp32_artifact_names_the_build(self):
+        with TemporaryDirectory() as directory:
+            with self.assertRaisesRegex(FileNotFoundError, 'pruned.build'):
+                load_stage('clip', 'pruned', weights_dir=directory)
 
     def test_six_layer_tower_quantizes_and_reloads(self):
         source = TextTower(layers=6)

@@ -9,6 +9,7 @@ integer artifact uses the same per-row INT8 scheme as ``int8``.
 import argparse
 import json
 from pathlib import Path
+import shutil
 import tempfile
 
 import torch
@@ -147,7 +148,8 @@ def distill(student, teacher, prompts, holdout, watch, *, epochs, batch_size, le
     return history
 
 
-def build(weights_dir=None, *, epochs=40, batch_size=16, learning_rate=2e-5):
+def train(weights_dir=None, *, epochs=60, batch_size=16, learning_rate=2e-5):
+    """Inherit six blocks and distill them onto the baseline text vectors."""
     from models.clip_vit_b32.baseline.loader import load_text_encoder
     torch.set_num_threads(4)
     stage = load_text_encoder(weights_dir=weights_dir, device='cpu')
@@ -165,32 +167,31 @@ def build(weights_dir=None, *, epochs=40, batch_size=16, learning_rate=2e-5):
     scored = list(dict.fromkeys([*prompts, *HOLDOUT, 'person', 'bus', 'car']))
     reference = _normalized(teacher, _batches(scored, batch_size))
     distilled = min_cosine(reference, _normalized(student, _batches(scored, batch_size)))
-    quantized = quantize_tower(student, 8).eval()
-    quantized_cosine = min_cosine(reference, _normalized(quantized, _batches(scored, batch_size)))
-    state = quantized.state_dict()
-    destination = variant_artifacts(VARIANT, weights_dir, stage='clip')
+    return stage, student, {
+        'prompts': prompts,
+        'inherited_cosine': inherited,
+        'distilled_cosine': distilled,
+        'history': history,
+        'reference': reference,
+        'scored_batches': _batches(scored, batch_size),
+    }
+
+
+def publish(state, manifest, variant, filename, weights_dir=None, replace=False):
+    """Write one artifact directory. ``replace`` removes a previous build of the same variant."""
+    destination = variant_artifacts(variant, weights_dir, stage='clip')
+    if replace and destination.exists():
+        shutil.rmtree(destination)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(prefix='.build-', dir=destination.parent) as temporary:
         bundle = Path(temporary) / 'quant'
         bundle.mkdir()
-        artifact = bundle / FILENAME
+        artifact = bundle / filename
         torch.save(state, artifact)
-        manifest = {
-            'bits': 8,
-            'kept_layers': list(KEPT_LAYERS),
-            'mlp_width': MLP_WIDTH,
-            'checkpoint_sha256': sha256(stage.checkpoint),
-            'training_prompts': prompts,
-            'holdout_prompts': list(HOLDOUT),
-            'inherited_cosine': inherited,
-            'distilled_cosine': distilled,
-            'quantized_cosine': quantized_cosine,
-            'epochs_ran': len(history),
-            'history': history,
-            'resident_bytes': resident_bytes(state),
-            'breakdown': breakdown(state),
-            'artifact': {'file': FILENAME, 'sha256': sha256(artifact), 'bytes': artifact.stat().st_size},
-        }
+        manifest = dict(manifest)
+        manifest['resident_bytes'] = resident_bytes(state)
+        manifest['breakdown'] = breakdown(state)
+        manifest['artifact'] = {'file': filename, 'sha256': sha256(artifact), 'bytes': artifact.stat().st_size}
         (bundle / 'manifest.json').write_text(json.dumps(manifest, indent=2) + '\n')
         try:
             bundle.rename(destination)
@@ -200,8 +201,30 @@ def build(weights_dir=None, *, epochs=40, batch_size=16, learning_rate=2e-5):
             from .loader import read_manifest
             if read_manifest(destination) != manifest:
                 raise FileExistsError(
-                    f'A different {VARIANT} build exists at {destination}. Use a separate weights root.')
-    print(f'{VARIANT} distilled cosine {distilled:.4f}, quantized cosine {quantized_cosine:.4f}', flush=True)
+                    f'A different {variant} build exists at {destination}. Use a separate weights root.')
+    return destination
+
+
+def build(weights_dir=None, *, epochs=60, batch_size=16, learning_rate=2e-5):
+    stage, student, trained = train(weights_dir, epochs=epochs, batch_size=batch_size, learning_rate=learning_rate)
+    quantized = quantize_tower(student, 8).eval()
+    quantized_cosine = min_cosine(trained['reference'], _normalized(quantized, trained['scored_batches']))
+    manifest = {
+        'bits': 8,
+        'kept_layers': list(KEPT_LAYERS),
+        'mlp_width': MLP_WIDTH,
+        'checkpoint_sha256': sha256(stage.checkpoint),
+        'training_prompts': trained['prompts'],
+        'holdout_prompts': list(HOLDOUT),
+        'inherited_cosine': trained['inherited_cosine'],
+        'distilled_cosine': trained['distilled_cosine'],
+        'quantized_cosine': quantized_cosine,
+        'epochs_ran': len(trained['history']),
+        'history': trained['history'],
+    }
+    destination = publish(quantized.state_dict(), manifest, VARIANT, FILENAME, weights_dir)
+    print(f'{VARIANT} distilled cosine {trained["distilled_cosine"]:.4f}, quantized cosine {quantized_cosine:.4f}',
+          flush=True)
     return destination
 
 

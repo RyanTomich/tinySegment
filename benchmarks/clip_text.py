@@ -21,7 +21,7 @@ import torch
 
 from tinysegment.pipeline import VARIANTS as PIPELINE_VARIANTS, load_stage
 
-VARIANTS = ('baseline', 'tinyclip', 'int16', 'int8', 'xnnpack_int8', 'pruned_int8')
+VARIANTS = ('baseline', 'tinyclip', 'int16', 'int8', 'xnnpack_int8', 'pruned', 'pruned_int8')
 COMPILED = {'tinyclip_int8', 'xnnpack_int8'}
 LABELS = ('person', 'bus', 'car')
 
