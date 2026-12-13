@@ -24,6 +24,9 @@ def main(argv=None):
             p.add_argument('--camera', type=int, default=0)
             continue
         if name == 'setup-weights':
+            from models.pipeline_bundle import BUNDLE
+            p.add_argument('--pipeline', nargs='?', const=BUNDLE, metavar='ZIP_OR_HTTPS_URL',
+                           help=f'Install or verify the optimized v1 models (default archive: {BUNDLE})')
             p.add_argument('--speech', action='store_true', help='Also download the optional speech model')
             continue
         p.add_argument('--device', default='cpu')
@@ -66,6 +69,9 @@ def main(argv=None):
 def execute(args):
     if args.command == 'setup-weights':
         setup_weights(args.weights_dir, speech=args.speech)
+        if args.pipeline is not None:
+            from models.pipeline_bundle import install
+            install(args.pipeline, args.weights_dir)
         return
     if args.command == 'demo':
         from .demo.server import serve

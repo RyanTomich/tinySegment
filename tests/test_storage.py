@@ -1,11 +1,13 @@
-"""Weight installation and prediction output protection."""
-from io import StringIO
+"""Weight installation, bundle publication and prediction output protection."""
+from io import BytesIO, StringIO
 import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
+from zipfile import ZipFile
 
+from models import pipeline_bundle as bundle
 from models.clip_vit_b32.tinyclip.loader import managed_checkpoint
 from models.clip_vit_b32.tinyclip_int8 import loader as tiny
 from models.clip_vit_b32.xnnpack_int8 import loader as clip
@@ -128,3 +130,50 @@ class WeightSafetyTests(unittest.TestCase):
               [default_pruned_checkpoint(weights), *paths.values()])
         load_stage.assert_not_called()
         load_models.assert_not_called()
+
+
+class PipelineBundleTests(unittest.TestCase):
+    def setUp(self):
+        root = Path(self.enterContext(TemporaryDirectory()))
+        self.source = root / 'source'
+        self.target = root / 'installed'
+        self.archive = root / 'pipeline.zip'
+        files = {}
+        for name in ('clip/artifacts/model.pte', 'sam/best/model.pt'):
+            path = self.source / name
+            path.parent.mkdir(parents=True)
+            path.write_bytes(name.encode())
+            files[name] = {'sha256': sha256(path), 'bytes': path.stat().st_size}
+        self.enterContext(patch.object(bundle, 'FILES', files))
+
+    def test_cli_and_offline_recheck(self):
+        bundle.pack(self.source, self.archive)
+        with patch('tinysegment.cli.setup_weights') as setup:
+            main(['setup-weights', '--pipeline', str(self.archive), '--speech', '--weights-dir', str(self.target)])
+            setup.assert_called_once_with(self.target, speech=True)
+        with patch.object(bundle, 'urlopen') as download:
+            bundle.install('https://example.org/bundle.zip', self.target)
+            download.assert_not_called()
+        for name in bundle.FILES:
+            self.assertEqual((self.target / name).read_bytes(), name.encode())
+
+    def test_invalid_or_incomplete_archive_does_not_publish_any_files(self):
+        first, second = bundle.FILES
+        for corrupt in (False, True):
+            with ZipFile(self.archive, 'w') as archive:
+                archive.writestr(first, first.encode())
+                if corrupt:
+                    archive.writestr(second, b'x' * len(second))
+            with self.assertRaises(ValueError):
+                bundle.install(self.archive, self.target)
+            self.assertFalse((self.target / first).exists())
+
+    def test_download_and_refuse_to_replace_different_build(self):
+        bundle.pack(self.source, self.archive)
+        with patch.object(bundle, 'urlopen', return_value=BytesIO(self.archive.read_bytes())):
+            bundle.install('https://example.org/bundle.zip', self.target)
+        local = self.target / next(iter(bundle.FILES))
+        local.write_bytes(b'local')
+        with self.assertRaisesRegex(ValueError, 'checksum mismatch'):
+            bundle.install(self.archive, self.target)
+        self.assertEqual(local.read_bytes(), b'local')
