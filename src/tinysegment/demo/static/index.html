@@ -13,19 +13,14 @@
     .warn { background: #fff4e5; border: 1px solid #e2b56a; border-radius: 10px; padding: 12px 14px; margin: 0 0 16px; }
     .panel { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
     .feeds { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-    .speech-panels { display: grid; grid-template-columns: minmax(0, 2fr) repeat(2, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
-    .speech-panels .panel { margin: 0; overflow-wrap: anywhere; }
-    .speech-panels h2 { margin: 0 0 6px; font-size: 14px; color: var(--muted); }
-    .heard-history { grid-column: 1 / -1; }
-    #transcripts, .timing-scroll { max-height: 12.5rem; overflow: auto; }
-    .timing-scroll th { position: sticky; top: 0; background: var(--card); white-space: nowrap; }
-    .timing-scroll table { border-spacing: 0; width: 100%; }
-    .legend { display: flex; gap: 8px; font-size: 13px; }
-    .wake, .object { border: 1px solid; border-radius: 4px; padding: 0 3px; box-decoration-break: clone; }
-    .wake { color: #154a76; background: #e7f3ff; border-color: #8cb8dd; }
-    .object { color: #694408; background: #fff2cd; border-color: #d9af55; }
-    #transcripts li { white-space: pre-wrap; }
+    .stream { position: relative; }
     img.feed { width: 100%; border-radius: 8px; background: #1c1915; min-height: 180px; display: block; }
+    .hud {
+      position: absolute; top: 8px; left: 8px;
+      background: rgba(0, 0, 0, 0.6); color: #fff;
+      font: 13px/1.2 ui-monospace, Consolas, monospace;
+      padding: 3px 6px; border-radius: 4px;
+    }
     label { display: block; font-size: 13px; color: var(--muted); margin-bottom: 6px; }
     .phrase { font-size: 22px; font-weight: 650; margin: 0; }
     .meta, .status { color: var(--muted); font-size: 14px; }
@@ -44,21 +39,24 @@
     li { padding: 8px 0; border-top: 1px solid var(--line); }
     .meter { height: 8px; background: #efeae3; border-radius: 99px; overflow: hidden; margin-top: 8px; }
     .meter > span { display: block; height: 100%; width: 0%; background: var(--accent); }
-    @media (max-width: 720px) { .feeds, .speech-panels { grid-template-columns: minmax(0, 1fr); } }
+    @media (max-width: 720px) { .feeds { grid-template-columns: 1fr; } }
   </style>
 </head>
 <body>
   <main>
     <h1>TinySegment</h1>
-    <p class="status">Say “Hey Bob” and ask for an object in the same sentence. For example, “Hey Bob, where is the person?”</p>
+    <p class="status">Say “hey Bob”, then ask for an object. The line updates while you speak. The object is taken when the line finishes.</p>
     <div id="warn" class="warn" hidden></div>
 
     <section class="panel">
       <div class="feeds">
         <div>
           <label>Camera</label>
-          <img id="cam" class="feed" src="/camera.mjpg" alt="Camera">
-          <div class="status"><span id="camera-status"></span> · <span id="fps">— fps</span></div>
+          <div class="stream">
+            <img id="cam" class="feed" alt="Camera">
+            <span id="fps" class="hud">— fps</span>
+          </div>
+          <div id="camera-status" class="status"></div>
         </div>
         <div>
           <label>Mask</label>
@@ -68,31 +66,22 @@
       </div>
     </section>
 
-    <div class="speech-panels">
-      <section class="panel">
-        <h2>Live transcript</h2>
-        <p id="live" class="phrase">Waiting for speech.</p>
-        <div id="heard-meta" class="meta"></div>
-      </section>
-      <section class="panel">
-        <h2>Object to segment</h2>
-        <p id="phrase" class="phrase">Waiting for an object command.</p>
-        <div id="head" class="status"></div>
-      </section>
-      <section class="panel">
-        <h2>Segmentation latency</h2>
-        <p id="mask-latency" class="phrase" title="From the start of text encoding until the pipeline returns the mask">—</p>
-      </section>
-      <section class="panel heard-history">
-        <h2 id="history-heading">Request history</h2>
-        <div class="legend"><span class="wake">Wake phrase</span><span class="object">Object</span></div>
-        <ul id="transcripts" tabindex="0" aria-labelledby="history-heading"></ul>
-        <button id="clear" class="secondary" type="button">Clear transcripts</button>
-      </section>
-    </div>
+    <section class="panel">
+      <label>Heard</label>
+      <p id="live" class="phrase">Waiting for speech.</p>
+      <div id="heard-meta" class="meta"></div>
+      <ul id="transcripts"></ul>
+      <button id="clear" class="secondary" type="button">Clear transcripts</button>
+    </section>
 
     <section class="panel">
-      <label>Microphone settings</label>
+      <label>Object</label>
+      <p id="phrase" class="phrase">Waiting for “hey Bob, …”.</p>
+      <div id="head" class="status"></div>
+    </section>
+
+    <section class="panel">
+      <label>Microphone</label>
       <div class="tune">
         <label>Level threshold <input id="rms" type="number" step="0.005" min="0"></label>
         <label>Silence to end (ms) <input id="silence" type="number" step="50" min="100"></label>
@@ -104,72 +93,70 @@
     </section>
 
     <section class="panel">
-      <label id="timing-heading">Timing history</label>
+      <label>Timing</label>
       <details>
         <summary>What the steps mean</summary>
         <p><strong>Speech</strong> is written when silence ends an utterance. Detail is the finished line. Audio is how long the microphone gate was open. Speech is how long Moonshine took to close that line. The vision columns stay empty.</p>
-        <p><strong>Segment</strong> is written after each object command runs through CLIP, YOLO-World, and SAM. Detail is the object name. Text is the CLIP prompt encode. Detect+mask is finding boxes and building the mask. Boxes is how many detections came back.</p>
+        <p><strong>Segment</strong> is written after a new object is sent through CLIP, YOLO-World, and SAM. Detail is the object name. Text is the CLIP prompt encode. Detect+mask is finding boxes and building the mask. Boxes is how many detections came back.</p>
         <p><strong>Head</strong> is the move toward the mask. Head start is how long after the call the head joints first move by about half a degree. Head done is how long until that 0.8 s move task finishes, so it includes the wait to start. If the head was already on the target, the two numbers match. With no daemon, or an empty mask, only Head start is filled and it is the time to decide not to move.</p>
       </details>
-      <div class="timing-scroll" role="region" aria-labelledby="timing-heading" tabindex="0">
-        <table>
-          <thead>
-            <tr>
-              <th>Time</th>
-              <th>Step</th>
-              <th>Detail</th>
-              <th>Audio</th>
-              <th>Speech</th>
-              <th>Text</th>
-              <th>Detect+mask</th>
-              <th>Boxes</th>
-              <th>Head start</th>
-              <th>Head done</th>
-            </tr>
-          </thead>
-          <tbody id="events"></tbody>
-        </table>
-      </div>
+      <table>
+        <thead>
+          <tr>
+            <th>Time</th>
+            <th>Step</th>
+            <th>Detail</th>
+            <th>Audio</th>
+            <th>Speech</th>
+            <th>Text</th>
+            <th>Detect+mask</th>
+            <th>Boxes</th>
+            <th>Head start</th>
+            <th>Head done</th>
+          </tr>
+        </thead>
+        <tbody id="events"></tbody>
+      </table>
     </section>
   </main>
   <script>
     const warn = document.querySelector('#warn');
-    let mask = document.querySelector('#mask');
-    let displayedVersion = null;
-    let loadingMask = false;
+    const cam = document.querySelector('#cam');
+    const mask = document.querySelector('#mask');
     let settingsReady = false;
-    let renderedHistory;
-    let renderedEvents;
 
-    async function refreshMask(version) {
-      if (!version || version === displayedVersion || loadingMask) return;
-      loadingMask = true;
-      let url;
-      try {
-        const response = await fetch('/mask.png');
-        if (response.status !== 200) return;
-        url = URL.createObjectURL(await response.blob());
-        const next = mask.cloneNode(false);
-        next.src = url;
-        await next.decode();
-        const previousUrl = mask.src;
-        mask.replaceWith(next);
-        mask = next;
-        document.querySelector('#mask-latency').textContent = response.headers.get('X-Mask-Latency-Ms') + ' ms';
-        displayedVersion = response.headers.get('X-Mask-Version');
-        if (previousUrl) URL.revokeObjectURL(previousUrl);
-      } finally {
-        if (url && mask.src !== url) URL.revokeObjectURL(url);
-        loadingMask = false;
+    async function refresh() {
+      const response = await fetch('/api/state');
+      const state = await response.json();
+      if (!state.robot.connected) {
+        warn.hidden = false;
+        warn.textContent = state.robot.head || 'No simulated or real robot is connected. The head will not move.';
+      } else {
+        warn.hidden = true;
       }
-    }
-
-    function renderEvents(entries) {
-      const key = JSON.stringify(entries);
-      if (key === renderedEvents) return;
+      document.querySelector('#live').textContent = state.focus.live || 'Waiting for speech.';
+      document.querySelector('#heard-meta').textContent = state.focus.heard
+        ? `Finished at ${state.focus.time}: ${state.focus.heard}` : '';
+      document.querySelector('#phrase').textContent = state.focus.phrase || 'Waiting for “hey Bob, …”.';
+      const list = document.querySelector('#transcripts');
+      list.replaceChildren(...(state.focus.transcripts || []).slice().reverse().map((item) => {
+        const row = document.createElement('li');
+        row.textContent = `${item.time}  ${item.text}`;
+        return row;
+      }));
+      document.querySelector('#head').textContent = state.robot.head || '';
+      document.querySelector('#fps').textContent = `${Number(state.camera.fps || 0).toFixed(1)} fps`;
+      const camera = state.camera.error ? `${state.camera.status}: ${state.camera.error}` : state.camera.status;
+      document.querySelector('#camera-status').textContent = camera;
+      document.querySelector('#vision-status').textContent =
+        `${state.vision.status}. ${state.vision.detections} detection(s).`;
+      const speech = state.speech;
+      document.querySelector('#speech-status').textContent = speech.error
+        ? `${speech.status}: ${speech.error}` : `${speech.status} · ${speech.source}`;
+      document.querySelector('#level').style.width = `${Math.min(100, speech.level * 400)}%`;
       const events = document.querySelector('#events');
       const cell = (value, suffix) => value === undefined || value === null || value === '' ? '—' : `${value}${suffix || ''}`;
-      events.replaceChildren(...entries.slice().reverse().map((event) => {
+      events.replaceChildren(...(state.events || []).slice().reverse().map((event) => {
         const row = document.createElement('tr');
         for (const [text, suffix] of [
           [event.time, ''], [event.step, ''], [event.detail, ''],
@@ -183,64 +170,12 @@
         }
         return row;
       }));
-      renderedEvents = key;
-    }
-
-    async function refresh() {
-      const response = await fetch('/api/state');
-      const state = await response.json();
-      if (!state.robot.connected) {
-        warn.hidden = false;
-        warn.textContent = state.robot.head || 'No robot detected. Using local camera.';
-      } else {
-        warn.hidden = true;
-      }
-      document.querySelector('#live').textContent = state.focus.live || 'Waiting for speech.';
-      document.querySelector('#heard-meta').textContent = state.focus.heard
-        ? `Finished at ${state.focus.time}: ${state.focus.heard}` : '';
-      document.querySelector('#phrase').textContent = state.focus.phrase || 'Waiting for an object command.';
-      const history = state.focus.transcripts;
-      const historyKey = JSON.stringify(history);
-      if (historyKey !== renderedHistory) {
-        document.querySelector('#transcripts').replaceChildren(...history.slice().reverse().map((item) => {
-          const row = document.createElement('li');
-          row.append(item.time + '  ');
-          if (item.fragments) {
-            for (const part of item.fragments) {
-              if (part.kind === 'wake' || part.kind === 'object') {
-                const highlight = document.createElement('span');
-                highlight.className = part.kind;
-                highlight.textContent = part.text;
-                row.append(highlight);
-              } else {
-                row.append(part.text);
-              }
-            }
-          } else {
-            row.append(item.text);
-          }
-          return row;
-        }));
-        renderedHistory = historyKey;
-      }
-      document.querySelector('#head').textContent = state.robot.head || '';
-      document.querySelector('#fps').textContent = `${Number(state.camera.fps || 0).toFixed(1)} capture fps`;
-      const camera = state.camera.error ? `${state.camera.status}: ${state.camera.error}` : state.camera.status;
-      document.querySelector('#camera-status').textContent = camera;
-      document.querySelector('#vision-status').textContent =
-        `${state.vision.status}. ${state.vision.detections} detection(s).`;
-      const speech = state.speech;
-      document.querySelector('#speech-status').textContent = speech.error
-        ? `${speech.status}: ${speech.error}` : `${speech.status} · ${speech.source}`;
-      document.querySelector('#level').style.width = `${Math.min(100, speech.level * 400)}%`;
-      renderEvents(state.events);
       if (!settingsReady) {
         document.querySelector('#rms').value = speech.rms_threshold;
         document.querySelector('#silence').value = speech.silence_ms;
         document.querySelector('#minimum').value = speech.min_speech_ms;
         settingsReady = true;
       }
-      await refreshMask(state.vision.mask_version);
     }
 
     document.querySelector('#clear').addEventListener('click', async () => {
@@ -260,8 +195,10 @@
       });
     });
 
+    setInterval(() => { cam.src = '/camera.jpg?t=' + Date.now(); }, 500);
+    setInterval(() => { mask.src = '/mask.png?t=' + Date.now(); }, 500);
     setInterval(() => { refresh().catch(() => {}); }, 250);
-    refresh().catch(() => {});
+    refresh();
   </script>
 </body>
 </html>

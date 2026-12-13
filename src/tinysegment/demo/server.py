@@ -1,6 +1,5 @@
 """Local page for the speech, vision, and Reachy demo."""
 import json
-import select
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -14,22 +13,24 @@ PORT = 8766
 _CLIENT_GONE = (ConnectionAbortedError, ConnectionResetError, BrokenPipeError, TimeoutError)
 
 
-def make_server(demo, host=HOST, port=PORT):
+def serve(*, host=HOST, port=PORT, camera=0, weights_dir=None):
+    demo = Demo(camera=camera, weights_dir=weights_dir)
+    demo.start()
+
     class Handler(BaseHTTPRequestHandler):
         def log_message(self, fmt, *args):
             return
 
-        def _send(self, status, body, content_type, headers=None):
+        def _send(self, status, body, content_type):
             try:
                 self.send_response(status)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(body)))
                 self.send_header('Cache-Control', 'no-store')
-                for name, value in (headers or {}).items():
-                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
             except _CLIENT_GONE:
+                # The page replaces the camera image before the previous JPEG finishes sending.
                 return
 
         def handle_error(self, request, client_address):
@@ -39,27 +40,6 @@ def make_server(demo, host=HOST, port=PORT):
 
         def _json(self, status, payload):
             self._send(status, json.dumps(payload).encode(), 'application/json')
-
-        def _stream_camera(self):
-            self.connection.settimeout(10)
-            try:
-                self.send_response(200)
-                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
-                self.send_header('Cache-Control', 'no-store')
-                self.end_headers()
-                for jpeg in demo.camera.jpeg_frames():
-                    if jpeg is None:
-                        # A closed socket is readable even when the camera is idle.
-                        if select.select([self.connection], [], [], 0)[0]:
-                            return
-                        continue
-                    header = f'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n'
-                    self.wfile.write(header.encode('ascii'))
-                    self.wfile.write(jpeg)
-                    self.wfile.write(b'\r\n')
-                self.wfile.write(b'--frame--\r\n')
-            except _CLIENT_GONE:
-                return
 
         def do_GET(self):
             path = urlparse(self.path).path
@@ -73,18 +53,11 @@ def make_server(demo, host=HOST, port=PORT):
                     return
                 self._send(200, payload, 'image/jpeg')
                 return
-            if path == '/camera.mjpg':
-                self._stream_camera()
-                return
             if path == '/mask.png':
-                png, version, latency_ms = demo.mask_snapshot()
-                if not png:
+                if not demo.mask_png:
                     self._send(204, b'', 'image/png')
                     return
-                self._send(200, png, 'image/png', {
-                    'X-Mask-Version': version,
-                    'X-Mask-Latency-Ms': str(latency_ms),
-                })
+                self._send(200, demo.mask_png, 'image/png')
                 return
             if path == '/api/state':
                 self._json(200, demo.state())
@@ -109,18 +82,13 @@ def make_server(demo, host=HOST, port=PORT):
                 return
             self._send(404, b'not found', 'text/plain')
 
-    return ThreadingHTTPServer((host, port), Handler)
-
-
-def serve(*, host=HOST, port=PORT, camera=0, **model_options):
-    demo = Demo(camera=camera, **model_options)
-    with make_server(demo, host, port) as server:
-        try:
-            demo.start()
-            print(f'TinySegment demo: http://{host}:{server.server_port}', flush=True)
-            print('Say “Hey Bob”, “Hi Bob”, “Okay Bob”, or “Bob” followed by the object.', flush=True)
-            server.serve_forever()
-        except KeyboardInterrupt:
-            print('\nstopping', flush=True)
-        finally:
-            demo.stop()
+    server = ThreadingHTTPServer((host, port), Handler)
+    print(f'TinySegment demo: http://{host}:{port}', flush=True)
+    print('The page title is TinySegment. Say “hey Bob” to set the object.', flush=True)
+    try:
+        server.serve_forever()
+    except KeyboardInterrupt:
+        print('\nstopping', flush=True)
+    finally:
+        demo.stop()
+        server.server_close()
