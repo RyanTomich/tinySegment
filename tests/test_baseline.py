@@ -26,7 +26,7 @@ class Contracts(unittest.TestCase):
         with patch('tinysegment.pipeline.load_stage') as load:
             load_models(weights_dir=root)
             self.assertEqual([c.args for c in load.call_args_list],
-                             [('clip', 'baseline'), ('detector', 'xnnpack_int8'), ('segmenter', 'pruned_int8_stage3_stage4')])
+                             [('clip', 'pruned_xnnpack_int8'), ('detector', 'xnnpack_int8'), ('segmenter', 'pruned_int8_stage3_stage4')])
             self.assertEqual(load.call_args.kwargs['checkpoint'], root / 'efficientvit_sam_l0/pruned/prune50/best/model.pt')
             load_models(segmenter_checkpoint='custom.pt')
             self.assertEqual(load.call_args.kwargs['checkpoint'], 'custom.pt')

@@ -76,7 +76,7 @@ VARIANTS = {
     'segmenter': {'baseline': load_segmenter, INT8_VARIANT: _load_int8, 'pruned': _load_pruned,
                   PRUNED_INT8_VARIANT: partial(_load_int8, variant=PRUNED_INT8_VARIANT)},
 }
-PIPELINE_VARIANTS = {'clip': 'baseline', 'detector': 'xnnpack_int8', 'segmenter': PRUNED_INT8_VARIANT}
+PIPELINE_VARIANTS = {'clip': 'pruned_xnnpack_int8', 'detector': 'xnnpack_int8', 'segmenter': PRUNED_INT8_VARIANT}
 # Standalone stage loaders require an explicit checkpoint for these variants.
 CHECKPOINT_REQUIRED = {('segmenter', 'pruned'), ('segmenter', PRUNED_INT8_VARIANT)}
 

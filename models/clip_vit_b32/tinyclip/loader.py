@@ -13,8 +13,12 @@ VARIANT = 'tinyclip'
 _MANIFEST = json.loads((Path(__file__).parent / 'manifest.json').read_text())
 
 
+def managed_checkpoint(weights_dir=None):
+    return variant_artifacts(VARIANT, weights_dir, stage='clip') / _MANIFEST['file']
+
+
 def checkpoint_file(weights_dir=None, checkpoint=None):
-    managed = variant_artifacts(VARIANT, weights_dir, stage='clip') / _MANIFEST['file']
+    managed = managed_checkpoint(weights_dir)
     path = Path(checkpoint).expanduser() if checkpoint else managed
     if not path.is_file():
         raise FileNotFoundError(
