@@ -17,7 +17,7 @@ directory is never overwritten. The config schema is in README.md ("Build recipe
 
 The calibration images come from ``calibration.py`` (``python -m
 models.efficientvit_sam_l0.pruned.calibration setup``). Score the result on COCO val2017 with
-``evaluate.py``, which uses the shared ``models.efficientvit_sam_l0.evaluation`` benchmark.
+``sam_pruning_evaluate.py``, which uses the shared ``models.efficientvit_sam_l0.evaluation`` benchmark.
 """
 import argparse
 import copy

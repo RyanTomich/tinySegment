@@ -31,8 +31,8 @@ import subprocess
 import sys
 import time
 
-from models.efficientvit_sam_l0.evaluation.coco_data import SPLITS
-from models.efficientvit_sam_l0.pruned.evaluate import BASELINE, eval_dir
+from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import SPLITS
+from models.efficientvit_sam_l0.pruned.sam_pruning_evaluate import BASELINE, eval_dir
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / 'runs' / 'pruning'

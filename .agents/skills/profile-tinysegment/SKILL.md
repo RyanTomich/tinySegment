@@ -1,34 +1,40 @@
 ---
 name: profile-tinysegment
-description: Profile TinySegment CPU latency from JPEG input to the first full-resolution mask, compare original and research SAM, or break a SAM block down by operator. Use for latency measurements and tables from existing benchmark reports.
+description: Collect and interpret TinySegment CPU latency measurements for the full image-to-masks pipeline, individual stages, and the fixed three-backend first-mask comparison. Use for profiling requests and questions about saved timing data.
 ---
 
 # Profile TinySegment
 
-Work from the repository root with its editable Python 3.12 environment. Use the weight setup in [AGENTS.md](../../../AGENTS.md). If asked to summarize an existing run, go directly to **Read the report**. For a fresh run, select the timing boundary first.
+For an existing run, read the supplied data file directly. For a new run, use the commands below from the checkout root. Both CSV runners load the models before timing, use one CPU thread, and write each sample after the timed request. [Environment and weight setup](../../../AGENTS.md)
 
-## Resident JPEG to first mask
+## Profile the pipeline and its components
 
-Use the ExecuTorch environment and build the stage 3 and 4 programs for a paired comparison. Load the text encoder and detector once. Load each SAM with `tinysegment.pipeline.load_stage("segmenter", variant)`, using `baseline` and `int8_stage3_stage4`. [INT8 SAM build recipe](../../../models/efficientvit_sam_l0/int8_stage3_stage4/README.md)
-
-- **Before the clock:** load and verify all checkpoints, load the compiled block, initialize runtime pools, and warm both models. Use five warmups per model and 30 requests per mode to match the existing reports. Keep the fixture, prompt, CPU settings and backend fixed across a model comparison. Set both PyTorch and ExecuTorch to one thread for comparison with the existing reports.
-- **Inside the clock:** use monotonic wall time (`perf_counter_ns`). Start immediately before opening `tests/fixtures/bus.jpg`. Decode and orient it, encode `person`, run detection, call SAM’s `set_image` on the new image, and predict the first detected box. Stop when `predict` returns the full-resolution mask. This repeats image encoding on every request. The separate cached-prompt mode reuses only the CLIP embedding.
-- **After the clock:** compare boxes, mask dimensions and predictions, compute hashes or IoU, and write results. Later boxes, overlay rendering and output serialization fall outside this boundary. In a custom comparison, alternate which model runs first and perform detailed instrumentation in a separate pass.
-
-## A single block and its operators
-
-For the six-row stage 4 table, reuse a successful stage 4 experiment report if available. For a fresh FP32 measurement, load baseline SAM and read `tests/fixtures/bus.jpg` with `tinysegment.pipeline.read_image`. The variant builder exposes `entry(sam)`, `capture(sam, rgb)` and `operations(block)`. Capture the entry input and expected output under `torch.inference_mode()` and verify exact replay with `torch.testing.assert_close(block(x), expected, atol=0, rtol=0)`. Use three warmups and five timed calls to match the original FP32 block reports. [Builder](../../../models/efficientvit_sam_l0/int8_stage3_stage4/build.py)
-
-For another block, capture its real input and output from the image pass, preserve dtype and strides, and verify replay before benchmarking. Time the intact block with hooks removed. In a separate pass, bracket the leaf operators with pre/post hooks and take the median for each operator. Treat parent and child timers as inclusive. For a compiled block, inspect its native runtime trace to identify fused operations, conversions, layout copies and fallbacks. Charge all boundary conversions to the whole-block timing. A kernel-only timing starts after its input has the required dtype and layout.
-
-## Read the report
-
-Set `REPORT` to the path of an existing resident or stage 4 `report.json`. Generate either requested Markdown table from measured values:
+Use the all-mask profiler for a user-supplied image and prompt, or for ordinary requests about pipeline latency. Each request opens and orients the image, obtains the prompt embedding, detects boxes, and returns all full-resolution masks and their union. [Profiler](../../../benchmarks/pipeline_latency.py)
 
 ```sh
-python .agents/skills/profile-tinysegment/scripts/report_table.py "$REPORT"
+.runtime/stage4-env/bin/python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person
 ```
 
-For resident latency, quote the median and p95 from the **uninstrumented** `encode_prompt.total` under `summary_ms`. Use the model keys in `control_model` and `candidate_model` for paired reports. Older reports without these fields use `original` and `stage4_int8`. For time saved, use `paired_savings.encode_prompt`; positive values mean faster research SAM. Report first-mask IoU when comparing models. Label cached-prompt results separately.
+Append `--next-image PATH` for each additional frame in order. Each run starts with an empty CLIP cache. Later frames in that run reuse the embedding. The profiler warms up once before both passes. Use `--samples` to change the default of 15 measured sequences per pass. The summary reports median latency per position, per stage, and for the full sequence. Use `--output PATH` for a new CSV at a chosen path. Otherwise the runner prints a fresh `outputs/benchmarks/latency-*/measurements.csv` path. The defaults are `pruned_xnnpack_int8` CLIP, the XNNPACK INT8 detector and prune50 SAM with INT8 stage 3 and 4 entry blocks. Supply `--next-request IMAGE QUERY` to change the prompt within a run. Text inputs skip speech recognition. Select `--clip-variant baseline --detector-variant baseline --segmenter-variant baseline` for a baseline-only run.
 
-The component table uses `profiled_encode_prompt`. Its overhead row is the median of the per-request remainder after JPEG, text, detection, image encoder, and first-box prediction. Compare the profiled and uninstrumented totals to check timer overhead. Component medians need not sum to the request median. The operator table reads `original_profile_median_ms`; use the separate intact timings for whole-block latency. Link the source report and identify the CPU, thread count, fixture and sample count with the result.
+- Read `total_ns` from `pass=total` for end-to-end latency.
+- Read `image_ns`, `clip_ns`, `detector_ns`, `sam_image_ns`, and `sam_mask_ns` from `pass=stages`. Mask decoding sums the calls for all boxes in that request. Check `detections` when comparing runs. Zero detections gives zero for both SAM timings. An empty timing field means the pass did not measure it.
+
+## Compare three CPU backends on a fixed workload
+
+Use the single-object experiment to compare three backends on the same pruned SAM checkpoint. All three receive the same resident RGB arrays and pinned COCO boxes. [Runner](../../../benchmarks/experiments/sam_single_object_latency.py) · [Fixture manifest](../../../benchmarks/experiments/sam_single_object_latency.json)
+
+```sh
+.runtime/stage4-env/bin/python -m benchmarks.experiments.sam_single_object_latency
+```
+
+Append `--pruned-checkpoint PATH` to select a checkpoint for all three backends, with matching INT8 programs in the active weights root. The default is `efficientvit_sam_l0/pruned/prune50/best/model.pt`. Each backend gets one warmup and six rounds per image per pass. The summary gives median SAM latency, stage medians, and speedup over PyTorch FP32. A complete run writes 108 rows to the printed CSV path. The adjacent `run.json` identifies the CPU, versions, fixtures, checkpoint, and compiled programs.
+
+- Read `total_ns` from `pass=total` for SAM image encoding through the first mask.
+- Read `sam_image_ns` and `sam_mask_ns` from `pass=profile`. For paired comparisons, match backends by `pass`, `image_id`, and `round`. Older files containing `jpeg_ns`, `clip_ns`, and `detector_ns` timed a different workload starting from the JPEG.
+
+## Use saved measurements
+
+Return the CSV path when asked to collect timings. When asked for a summary, select the pass for the requested metric, group comparable samples, and divide nanoseconds by 1,000,000 for milliseconds. Identify the model, workload, timing boundary, and sample count with the result. The total and component passes measure separate requests.
+
+For an older SAM research `report.json`, inspect its own schema and units. Resident first-mask reports store end-to-end timings in `summary_ms` under `encode_prompt.total`, with stage measurements under `profiled_encode_prompt`. Stage 4 operator reports use `original_profile_median_ms`; use the separately timed intact block for whole-block latency.

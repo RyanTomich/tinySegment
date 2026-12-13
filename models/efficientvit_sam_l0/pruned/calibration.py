@@ -5,7 +5,7 @@
 is built.
 
 Preprocessing is the predictor's own. The image is opened with PIL and converted to RGB without EXIF
-transposition (COCO coordinates refer to the stored raster, as in ``evaluation/coco_data.py``), then
+transposition (COCO coordinates refer to the stored raster, as in ``models/coco.py``), then
 fed to ``EfficientViTSam.transform`` (``SamResize(512)``, ``ToTensor``, ``Normalize``,
 ``SamPad(512)``) exactly as ``EfficientViTSamPredictor.set_image`` does. The transform comes from an
 ``EfficientViTSam`` instance built around stub modules, so the code path is the upstream one; the
@@ -59,10 +59,11 @@ import random
 
 import numpy as np
 
+from models.coco import TRAIN_ANNOTATIONS_SHA256
+
 MANIFEST_FILE = Path('annotations') / 'calibration_train2017.json'
 ANNOTATION_FILE = Path('annotations') / 'instances_train2017_calib768.json'
 TRAIN_ANNOTATIONS = Path('annotations') / 'instances_train2017.json'
-TRAIN_ANNOTATIONS_SHA256 = '610fce4944abdeb15354cc765333805529359d12d88f2f711393ca586901d01d'
 IMAGE_DIR = 'train2017_subset'
 SEED = 0
 ROLE_COUNTS = {'calib': 512, 'heldout': 256}
@@ -76,11 +77,11 @@ _TOOLS = {}
 
 
 def default_coco_root():
-    """``$COCO_ROOT``, else the COCO cache of the shared evaluation (``evaluation.coco_data.CACHE``)."""
+    """``$COCO_ROOT``, else the COCO cache of the shared evaluation (``evaluation.sam_coco_evaluate.CACHE``)."""
     configured = os.environ.get('COCO_ROOT')
     if configured:
         return Path(configured).expanduser()
-    from models.efficientvit_sam_l0.evaluation.coco_data import CACHE
+    from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import CACHE
     return CACHE
 
 
@@ -409,7 +410,7 @@ def read_source(root):
     """The verified official train2017 annotations, from ``root`` or else from the official archive."""
     from tempfile import TemporaryDirectory, TemporaryFile
     from zipfile import ZipFile
-    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download
+    from models.coco import BASE_URL, download
 
     with TemporaryDirectory() as directory:
         path = Path(root) / TRAIN_ANNOTATIONS
@@ -454,7 +455,7 @@ def setup_calibration(coco_root=None):
     """Select, fetch and verify the calibration images and annotations; return the root."""
     from concurrent.futures import ThreadPoolExecutor
     from tqdm import tqdm
-    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download, prepare_file, read_image
+    from models.coco import BASE_URL, download, prepare_file, read_image
 
     root = Path(coco_root if coco_root is not None else default_coco_root()).expanduser()
     manifest_path, annotations = root / MANIFEST_FILE, root / ANNOTATION_FILE
@@ -491,7 +492,7 @@ def main(argv=None):
     commands = parser.add_subparsers(dest='command', required=True)
     setup = commands.add_parser('setup', help='Fetch and verify the calibration images and annotations')
     setup.add_argument('--coco-root', type=Path, default=None,
-                       help='Data root (default: $COCO_ROOT, else ~/.cache/tinysegment/coco)')
+                       help='Data root (default: $COCO_ROOT, else the shared COCO directory)')
     args = parser.parse_args(argv)
     try:
         root = setup_calibration(args.coco_root)

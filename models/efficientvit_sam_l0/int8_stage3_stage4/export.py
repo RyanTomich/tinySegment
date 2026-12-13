@@ -15,6 +15,11 @@ def export_block(block, calibration):
     prepared = prepare_pt2e(graph, quantizer)
     for real_input in calibration:
         prepared(real_input)
+    return lower_prepared_block(prepared, example)
+
+
+def lower_prepared_block(prepared, example):
+    """Lower the prepared PTQ or trained QAT graph using its own quantization parameters."""
     ep = torch.export.export(convert_pt2e(prepared), example)
     edge = to_edge_transform_and_lower(ep, partitioner=[XnnpackPartitioner()])
     return edge.to_executorch()

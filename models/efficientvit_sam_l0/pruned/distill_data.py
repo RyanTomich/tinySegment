@@ -53,7 +53,7 @@ def entries_digest(entries):
 def setup(coco_root, count, workers=16):
     """Write the manifest if needed, then fetch and verify the first ``count`` images."""
     from tqdm import tqdm
-    from models.efficientvit_sam_l0.evaluation.coco_data import BASE_URL, download, prepare_file, read_image
+    from models.coco import BASE_URL, download, prepare_file, read_image
 
     root = Path(coco_root if coco_root is not None else calibration.default_coco_root()).expanduser()
     path = root / MANIFEST_FILE

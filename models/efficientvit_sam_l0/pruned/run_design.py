@@ -16,9 +16,9 @@ criterion would otherwise resolve differently with and without recovery. After b
 ``spec.json`` must be identical, or the run stops before scoring.
 
 Scoring uses the shared box-prompted COCO val2017 benchmark (``models.efficientvit_sam_l0.evaluation``)
-through ``evaluate.py``. Prepare both data sets once (they share one root)::
+through ``sam_pruning_evaluate.py``. Prepare both data sets once (they share one root)::
 
-    python -m models.efficientvit_sam_l0.evaluation.coco setup --split fixed1000
+    python -m models.efficientvit_sam_l0.evaluation.sam_coco_evaluate setup --split fixed1000
     python -m models.efficientvit_sam_l0.pruned.calibration setup
 
 Usage (from the repository root)::
@@ -38,8 +38,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from models.efficientvit_sam_l0.evaluation.coco_data import SPLITS
-from models.efficientvit_sam_l0.pruned.evaluate import BASELINE, eval_dir
+from models.efficientvit_sam_l0.evaluation.sam_coco_evaluate import SPLITS
+from models.efficientvit_sam_l0.pruned.sam_pruning_evaluate import BASELINE, eval_dir
 
 ROOT = Path(__file__).resolve().parents[3]
 RUNS = ROOT / 'runs' / 'pruning'
@@ -127,7 +127,7 @@ def main():
         raise RuntimeError(f'Rows of design {args.design} do not share one cut: {digests}')
     summary['spec_sha256'] = next(iter(digests.values()))
 
-    evaluate = [python, '-m', 'models.efficientvit_sam_l0.pruned.evaluate', '--coco-root', args.coco_root,
+    evaluate = [python, '-m', 'models.efficientvit_sam_l0.pruned.sam_pruning_evaluate', '--coco-root', args.coco_root,
                 '--threads', args.threads]
     for split in splits:
         reference = ROOT / eval_dir(BASELINE, split)

@@ -1,8 +1,21 @@
 # EfficientViT-SAM L0 with INT8 stage 3 and 4 entries
 
-This CPU variant loads the baseline SAM checkpoint and replaces the first block in each of backbone stages 3 and 4 with a compiled XNNPACK program. Each program accepts and returns FP32 tensors. The adapter exposes the same box-prompted segmentation API as baseline SAM.
+Both CPU variants replace the first block in each of backbone stages 3 and 4 with a compiled XNNPACK program. Each program accepts and returns FP32 tensors. The adapter exposes the same box-prompted segmentation API as baseline SAM.
 
-## Build from the checkout
+## Default pipeline variant
+
+The website and benchmark use `pruned_int8_stage3_stage4`. Follow the [weight setup](../../../README.md#get-the-weights) for the distilled checkpoint or the [local pruning recipe](../pruned/prune50.json). To compile an existing pruned checkpoint in a fresh weights directory, run the following from the repository root.
+
+```sh
+python -m models.efficientvit_sam_l0.int8_stage3_stage4.build --coco-root .runtime/coco \
+  --pruned-checkpoint models/efficientvit_sam_l0/pruned/prune50/best/model.pt
+```
+
+Keep `stage3-int8.pte`, `stage4-int8.pte` and `manifest.json` together in `efficientvit_sam_l0/pruned_int8_stage3_stage4/artifacts/` under the weights root. The loader checks both programs against the checkpoint hash. Rebuild them when changing checkpoints.
+
+## Unpruned experiment
+
+Omitting `--pruned-checkpoint` selects `int8_stage3_stage4` and the baseline SAM weights.
 
 Use a separate Python 3.12 environment. The following commands use the validated macOS arm64 dependencies. The build retrieves 16 calibration JPEGs into the local cache and verifies their SHA-256 hashes. Pass `--coco-root DIR` to reuse `DIR/val2017/`.
 
@@ -18,7 +31,8 @@ python -m models.efficientvit_sam_l0.int8_stage3_stage4.build
 The build prints the variant’s local `artifacts/` directory after both exports succeed. The loader discovers both programs there. If you keep an older build in a custom weights directory, move its `int8_stage3_stage4/` folder beside `baseline/` or pass its existing `artifacts/` path to `--segmenter-program-dir`.
 
 ```sh
-tinysegment run tests/fixtures/bus.jpg person --segmenter-variant int8_stage3_stage4 --output outputs/int8.png
+python -m benchmarks.pipeline_latency tests/fixtures/bus.jpg person \
+  --clip-variant baseline --detector-variant baseline --segmenter-variant int8_stage3_stage4
 ```
 
 ```python

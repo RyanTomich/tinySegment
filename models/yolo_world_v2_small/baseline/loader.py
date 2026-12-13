@@ -14,21 +14,30 @@ def configure_ultralytics():
 
 
 class Detector(Stage):
+    @property
+    def device(self):
+        return next(self.model.parameters()).device
+
     def preprocess(self, image, image_size=640):
         import cv2
         import numpy as np
         import torch
-        if image_size <= 0 or image_size % 32:
+        fixed_shape = isinstance(image_size, tuple)
+        target_h, target_w = image_size if fixed_shape else (image_size, image_size)
+        if any(side <= 0 or side % 32 for side in (target_h, target_w)):
             raise ValueError('image_size must be a positive multiple of 32')
         rgb = np.asarray(image.convert('RGB'))
         h, w = rgb.shape[:2]
-        ratio = min(image_size / h, image_size / w)
-        nw, nh = round(w * ratio), round(h * ratio)
-        dw, dh = (image_size - nw) % 32 / 2, (image_size - nh) % 32 / 2
+        ratio = min(target_h / h, target_w / w)
+        nw, nh = max(1, round(w * ratio)), max(1, round(h * ratio))
+        dw, dh = target_w - nw, target_h - nh
+        if not fixed_shape:
+            dw, dh = dw % 32, dh % 32
+        dw, dh = dw / 2, dh / 2
         resized = cv2.resize(rgb, (nw, nh), interpolation=cv2.INTER_LINEAR) if (nw, nh) != (w, h) else rgb
         padded = cv2.copyMakeBorder(resized, round(dh - .1), round(dh + .1), round(dw - .1), round(dw + .1), cv2.BORDER_CONSTANT, value=(114, 114, 114))
         tensor = torch.from_numpy(np.ascontiguousarray(padded.transpose(2, 0, 1))).unsqueeze(0)
-        return tensor.to(next(self.model.parameters()).device).float() / 255
+        return tensor.to(self.device).float() / 255
 
     def forward(self, images, embeddings):
         self.model.model[-1].nc = embeddings.shape[1]
@@ -39,13 +48,15 @@ class Detector(Stage):
         from ultralytics.utils.ops import scale_boxes
         result = non_max_suppression(prediction, conf_thres=confidence, iou_thres=iou, nc=count, max_det=300)[0]
         result[:, :4] = scale_boxes(input_shape, result[:, :4], (image_size[1], image_size[0]))
+        # A prediction wholly inside the letterbox padding clips to an empty box.
+        result = result[(result[:, 2] > result[:, 0]) & (result[:, 3] > result[:, 1])]
         return {'boxes': result[:, :4].cpu().tolist(), 'scores': result[:, 4].cpu().tolist(), 'class_ids': result[:, 5].int().cpu().tolist()}
 
     def detect(self, image, embeddings, labels, confidence=.25, iou=.7, image_size=640):
         import torch
         if not labels or any(not isinstance(s, str) or not s.strip() for s in labels):
             raise ValueError('Embedding labels must be nonempty strings')
-        features = torch.as_tensor(embeddings, dtype=torch.float32, device=next(self.model.parameters()).device)
+        features = torch.as_tensor(embeddings, dtype=torch.float32, device=self.device)
         if features.shape != (1, len(labels), 512) or not torch.isfinite(features).all():
             raise ValueError('Embeddings must be finite with shape [1, number_of_labels, 512]')
         if not 0 <= confidence <= 1 or not 0 <= iou <= 1:
