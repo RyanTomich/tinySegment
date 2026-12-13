@@ -3,6 +3,7 @@ from http.client import HTTPResponse
 from io import BytesIO
 import json
 from socket import socketpair
+from threading import Thread
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -19,10 +20,16 @@ from tinysegment.demo.server import handler_for
 class FocusTests(unittest.TestCase):
     def test_commands_and_transcript_clearing(self):
         focus = Focus()
-        for line in ('hey bob, where are my keys?', 'hey Bob, help me find my keys'):
-            with self.subTest(line=line):
+        for wake in ('hey bob', 'Hi, Bob', 'Okay Bob', 'Bob'):
+            with self.subTest(wake=wake):
+                line = f'{wake}, where are my keys?'
                 self.assertEqual(focus.finish(line), 'keys')
-        self.assertIsNone(focus.finish('the keys are on the table'))
+                parts = focus.snapshot()['transcripts'][-1]['fragments']
+                self.assertEqual(''.join(p['text'] for p in parts), line)
+                self.assertEqual([p['text'] for p in parts if p['kind'] != 'plain'], [wake, 'keys'])
+        self.assertEqual(focus.finish('hey Bob, help me find my keys'), 'keys')
+        for line in ('the keys are on the table', 'I told Bob to find my keys', 'Hi Bob!', 'Bob, find the'):
+            self.assertIsNone(focus.finish(line))
         focus.clear_transcripts()
         state = focus.snapshot()
         self.assertEqual(state['transcripts'], [])
@@ -31,6 +38,17 @@ class FocusTests(unittest.TestCase):
 
 
 class CameraTests(unittest.TestCase):
+    def test_viewers_skip_to_the_latest_frame(self):
+        camera = Camera()
+        slow, fast = camera.jpeg_frames(), camera.jpeg_frames()
+        for value in (10, 20, 30):
+            camera._publish(np.full((8, 8, 3), value, np.uint8))
+            self.assertIs(next(fast), camera.jpeg)
+            if value != 20:
+                self.assertIs(next(slow), camera.jpeg)
+        camera.stop()
+        self.assertIsNone(next(slow, None))
+
     def test_backend_order_and_release(self):
         for platform, backends in (
             ('darwin', [cv2.CAP_AVFOUNDATION, cv2.CAP_ANY]),
@@ -106,19 +124,51 @@ class DemoTests(unittest.TestCase):
         self.sam.segment.return_value = {'combined_mask': np.zeros((8, 8), bool)}
         command = 'Hey Bob, find a person'
         # Both commands arrive before the worker can read a frame.
-        for lines in ([command], [command], []):
+        for lines in ([command, command], []):
             demo.speech._close_stream(Mock(finished_lines=lines, live_text='', opened_at=0))
         self.assertEqual([line['text'] for line in demo.focus.snapshot()['transcripts']], [command, command])
         demo._requests.put(None)
         frames = [np.full((8, 8, 3), value, np.uint8) for value in (50, 100)]
-        with patch.object(demo.camera, 'latest', side_effect=frames):
+        snapshots = []
+
+        def record_snapshot(*args):
+            snapshots.append(demo.mask_snapshot())
+            return {}
+
+        with (patch.object(demo.camera, 'latest', side_effect=frames),
+              patch.object(demo, '_look', side_effect=record_snapshot),
+              patch('tinysegment.demo.app.time') as clock):
+            clock.perf_counter.side_effect = [0, .0104, .0308, 1, 1, 1.0204]
             demo._segment_loop()
+        self.assertEqual([latency for _, _, latency in snapshots], [31, 20])
+        self.assertNotEqual(snapshots[0][1], snapshots[1][1])
         self.text.encode.assert_called_once_with(('person',))
         self.assertEqual([c.args[2] for c in self.detector.detect.call_args_list], [('person',), ('person',)])
         self.assertEqual([c.args[0].getpixel((0, 0)) for c in self.sam.segment.call_args_list],
                          [(50, 50, 50), (100, 100, 100)])
         with Image.open(BytesIO(demo.mask_png)) as snapshot:
             self.assertEqual(snapshot.getpixel((0, 0)), (100, 100, 100, 255))
+
+    def test_camera_stream_waits_for_frames_and_closes_on_stop(self):
+        camera = self.demo.camera
+        client, server = socketpair()
+        with client, server, HTTPResponse(client) as response:
+            client.settimeout(3)
+            client.sendall(b'GET /camera.mjpg HTTP/1.0\r\n\r\n')
+            worker = Thread(target=handler_for(self.demo), args=(server, ('localhost', 0), None), daemon=True)
+            worker.start()
+            response.begin()
+            self.assertEqual(response.headers.get_param('boundary'), 'frame')
+            for value in (25, 75):
+                camera._publish(np.full((8, 8, 3), value, np.uint8))
+                self.assertEqual(response.readline(), b'--frame\r\n')
+                self.assertEqual(response.readline(), b'Content-Type: image/jpeg\r\n')
+                self.assertEqual(response.readline(), f'Content-Length: {len(camera.jpeg)}\r\n'.encode())
+                self.assertEqual(response.read(len(camera.jpeg) + 4), b'\r\n' + camera.jpeg + b'\r\n')
+            camera.stop()
+            self.assertEqual(response.readline(), b'--frame--\r\n')
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
 
     def test_camera_and_mask_snapshots_before_and_after_detection(self):
         demo = self.demo
@@ -135,7 +185,7 @@ class DemoTests(unittest.TestCase):
                 with HTTPResponse(client) as response:
                     response.begin()
                     self.assertEqual(response.status, status)
-                    return response.read()
+                    return response.read(), response.headers
 
         get('/camera.jpg', 503)
         get('/mask.png', 204)
@@ -147,14 +197,17 @@ class DemoTests(unittest.TestCase):
         demo.request_segment(demo.focus.finish('Hey Bob, find my keys'))
         demo._requests.put(None)
         demo._segment_loop()
-        state = json.loads(get('/api/state'))
+        state = json.loads(get('/api/state')[0])
         self.assertEqual(state['camera']['status'], 'live')
         self.assertEqual(state['focus']['phrase'], 'keys')
         self.assertEqual(state['vision']['status'], 'ready')
         self.assertEqual(state['vision']['detections'], 1)
-        with Image.open(BytesIO(get('/camera.jpg?t=1'))) as camera:
+        with Image.open(BytesIO(get('/camera.jpg?t=1')[0])) as camera:
             self.assertEqual((camera.format, camera.size), ('JPEG', (12, 16)))
             np.testing.assert_allclose(camera.getpixel((0, 0)), (90, 50, 30), atol=2)
-        with Image.open(BytesIO(get('/mask.png'))) as overlay:
+        png, headers = get('/mask.png')
+        self.assertEqual(headers['X-Mask-Version'], state['vision']['mask_version'])
+        self.assertEqual(int(headers['X-Mask-Latency-Ms']), demo.mask_latency_ms)
+        with Image.open(BytesIO(png)) as overlay:
             self.assertEqual((overlay.format, overlay.mode, overlay.size), ('PNG', 'RGBA', (12, 16)))
             self.assertNotEqual(overlay.getpixel((2, 3)), overlay.getpixel((11, 15)))

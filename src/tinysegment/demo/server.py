@@ -1,6 +1,6 @@
 """Local page for the speech, vision, and Reachy demo."""
 import json
-import sys
+import select
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import urlparse
@@ -19,25 +19,41 @@ def handler_for(demo):
         def log_message(self, fmt, *args):
             return
 
-        def _send(self, status, body, content_type):
+        def _send(self, status, body, content_type, headers=None):
             try:
                 self.send_response(status)
                 self.send_header('Content-Type', content_type)
                 self.send_header('Content-Length', str(len(body)))
                 self.send_header('Cache-Control', 'no-store')
+                for name, value in (headers or {}).items():
+                    self.send_header(name, value)
                 self.end_headers()
                 self.wfile.write(body)
             except _CLIENT_GONE:
-                # The page replaces the camera image before the previous JPEG finishes sending.
                 return
-
-        def handle_error(self, request, client_address):
-            if isinstance(sys.exception(), _CLIENT_GONE):
-                return
-            super().handle_error(request, client_address)
 
         def _json(self, status, payload):
             self._send(status, json.dumps(payload).encode(), 'application/json')
+
+        def _stream_camera(self):
+            self.connection.settimeout(10)
+            try:
+                self.send_response(200)
+                self.send_header('Content-Type', 'multipart/x-mixed-replace; boundary=frame')
+                self.send_header('Cache-Control', 'no-store')
+                self.end_headers()
+                for jpeg in demo.camera.jpeg_frames():
+                    if jpeg is None:
+                        if select.select([self.connection], [], [], 0)[0]:
+                            return
+                        continue
+                    header = f'--frame\r\nContent-Type: image/jpeg\r\nContent-Length: {len(jpeg)}\r\n\r\n'
+                    self.wfile.write(header.encode('ascii'))
+                    self.wfile.write(jpeg)
+                    self.wfile.write(b'\r\n')
+                self.wfile.write(b'--frame--\r\n')
+            except _CLIENT_GONE:
+                return
 
         def do_GET(self):
             path = urlparse(self.path).path
@@ -51,11 +67,18 @@ def handler_for(demo):
                     return
                 self._send(200, payload, 'image/jpeg')
                 return
+            if path == '/camera.mjpg':
+                self._stream_camera()
+                return
             if path == '/mask.png':
-                if not demo.mask_png:
+                png, version, latency_ms = demo.mask_snapshot()
+                if not png:
                     self._send(204, b'', 'image/png')
                     return
-                self._send(200, demo.mask_png, 'image/png')
+                self._send(200, png, 'image/png', {
+                    'X-Mask-Version': version,
+                    'X-Mask-Latency-Ms': str(latency_ms),
+                })
                 return
             if path == '/api/state':
                 self._json(200, demo.state())
@@ -87,7 +110,7 @@ def serve(*, host=HOST, port=PORT, camera=0, weights_dir=None, clip_variant=PIPE
     demo = Demo(camera=camera, weights_dir=weights_dir, clip_variant=clip_variant)
     server = ThreadingHTTPServer((host, port), handler_for(demo))
     print(f'TinySegment demo: http://{host}:{port}', flush=True)
-    print('The page title is TinySegment. Say “hey Bob” to set the object.', flush=True)
+    print('Say “Hey Bob”, “Hi Bob”, “Okay Bob”, or “Bob” followed by the object.', flush=True)
     try:
         demo.start()
         server.serve_forever()

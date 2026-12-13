@@ -17,7 +17,8 @@ class Camera:
         self._reader = None
         self._stop = threading.Event()
         self._thread = None
-        self._lock = threading.Lock()
+        self._frame_ready = threading.Condition()
+        self._sequence = 0
 
     def start(self, reader=None):
         self._reader = reader
@@ -25,13 +26,27 @@ class Camera:
         self._thread.start()
 
     def stop(self):
-        self._stop.set()
+        with self._frame_ready:
+            self._stop.set()
+            self._frame_ready.notify_all()
         if self._thread is not None:
             self._thread.join(timeout=2)
 
     def latest(self):
-        with self._lock:
+        with self._frame_ready:
             return None if self.frame is None else self.frame.copy()
+
+    def jpeg_frames(self):
+        seen = 0
+        while True:
+            with self._frame_ready:
+                ready = self._frame_ready.wait_for(
+                    lambda: self._stop.is_set() or self._sequence != seen, timeout=5)
+                if self._stop.is_set():
+                    return
+                seen = self._sequence
+                jpeg = self.jpeg if ready else None
+            yield jpeg
 
     def _run(self):
         if self._reader is not None:
@@ -80,7 +95,7 @@ class Camera:
         ok, encoded = cv2.imencode('.jpg', frame, [int(cv2.IMWRITE_JPEG_QUALITY), 80])
         if not ok:
             return
-        with self._lock:
+        with self._frame_ready:
             now = time.perf_counter()
             self._times.append(now)
             while self._times and now - self._times[0] > 1.0:
@@ -90,3 +105,5 @@ class Camera:
             self.jpeg = encoded.tobytes()
             self.status = 'live'
             self.error = ''
+            self._sequence += 1
+            self._frame_ready.notify_all()

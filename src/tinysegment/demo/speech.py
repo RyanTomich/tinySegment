@@ -165,18 +165,16 @@ class Speech:
         stream.stop()
         transcribe_ms = (time.perf_counter() - started) * 1000
         audio_s = max(0.0, started - opened)
-        lines = getattr(stream, 'finished_lines', None) or []
-        # A silent stream must never replay the previous command.
-        text = (lines[-1] if lines else stream.live_text).strip()
-        if not text:
-            return
-        self._on_log({
-            'step': 'Speech', 'detail': text,
-            'audio_s': round(audio_s, 1), 'speech_ms': round(transcribe_ms),
-        })
-        object_name = self.focus.finish(text)
-        if object_name:
-            self._on_object(object_name)
+        for line in stream.finished_lines or [stream.live_text]:
+            text = line.strip()
+            if text:
+                self._on_log({
+                    'step': 'Speech', 'detail': text,
+                    'audio_s': round(audio_s, 1), 'speech_ms': round(transcribe_ms),
+                })
+                object_name = self.focus.finish(text)
+                if object_name:
+                    self._on_object(object_name)
 
 
 def _input_device():

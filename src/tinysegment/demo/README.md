@@ -11,11 +11,11 @@ Open [the website](http://127.0.0.1:8766) and say **“Hey Bob, find my keys.”
 
 ## What the page does
 
-Moonshine updates the transcript while you speak. After a pause, the demo looks for “hey Bob” and extracts an object from the finished line. “Where are my keys?” and “help me find my keys” both yield `keys`.
+Moonshine updates the transcript while you speak. After a pause, the demo checks each finished line for “Hey Bob”, “Hi Bob”, “Okay Bob”, or an initial “Bob” and extracts the object. “Where are my keys?” and “help me find my keys” both yield `keys`.
 
 Each spoken object command makes the [vision models](../../../README.md#models) segment the newest frame, even when you repeat the same target. The mask stays on that snapshot until the next command. An empty detection leaves the image unchanged.
 
-If speech is cut short or ignored, adjust the level threshold, silence duration and minimum speech duration under **Microphone**. If vision fails to load, run the [installation check](../../../README.md#get-the-weights) in the same environment.
+If speech is cut short or ignored, adjust the level threshold, silence duration and minimum speech duration under **Microphone settings**. If vision fails to load, run the [installation check](../../../README.md#get-the-weights) in the same environment.
 
 ## Robot
 

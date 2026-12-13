@@ -4,6 +4,7 @@ import threading
 import time
 from datetime import datetime
 from queue import SimpleQueue
+from uuid import uuid4
 
 import numpy as np
 from PIL import Image
@@ -12,6 +13,8 @@ from tinysegment.demo.camera import Camera
 from tinysegment.demo.focus import Focus
 from tinysegment.demo.speech import Speech
 from tinysegment.pipeline import PIPELINE_VARIANTS, cached_text_encoder, load_models, render_overlay, segment_image
+
+_NO_ROBOT_STATUS = 'No robot detected. Using local camera.'
 
 
 class Demo:
@@ -22,6 +25,8 @@ class Demo:
         self.weights_dir = weights_dir
         self.clip_variant = clip_variant
         self.mask_png = b''
+        self.mask_version = None
+        self.mask_latency_ms = None
         self.detections = 0
         self.vision_status = 'loading'
         self.head_status = ''
@@ -55,6 +60,10 @@ class Demo:
         if phrase:
             self._requests.put(phrase)
 
+    def mask_snapshot(self):
+        with self._lock:
+            return self.mask_png, self.mask_version, self.mask_latency_ms
+
     def log(self, row):
         record = {'time': datetime.now().strftime('%H:%M:%S'), **row}
         parts = [record['time'], record.get('step', ''), record.get('detail', '')]
@@ -69,6 +78,7 @@ class Demo:
     def state(self):
         with self._lock:
             events = list(self.events)
+            vision = {'status': self.vision_status, 'detections': self.detections, 'mask_version': self.mask_version}
         return {
             'focus': self.focus.snapshot(),
             'speech': {
@@ -80,7 +90,7 @@ class Demo:
                 **self.speech.snapshot_settings(),
             },
             'camera': {'status': self.camera.status, 'error': self.camera.error, 'fps': round(self.camera.fps, 1)},
-            'vision': {'status': self.vision_status, 'detections': self.detections},
+            'vision': vision,
             'robot': {
                 'connected': self.robot is not None,
                 'error': self.robot_error,
@@ -109,7 +119,7 @@ class Demo:
         except Exception as exc:
             self.robot = None
             self.robot_error = f'{type(exc).__name__}: {exc}'
-            self.head_status = 'No simulated or real robot is connected. The head will not move.'
+            self.head_status = _NO_ROBOT_STATUS
 
     def _segment_loop(self):
         while not self._stop.is_set():
@@ -128,24 +138,29 @@ class Demo:
                 image = Image.fromarray(frame[:, :, ::-1].copy())
                 encode, detector, segmenter = self._models
                 labels = (phrase,)
-                started = time.perf_counter()
+                pipeline_start = time.perf_counter()
                 embedding = encode(labels)
-                encode_ms = (time.perf_counter() - started) * 1000
-                started = time.perf_counter()
+                encoded_at = time.perf_counter()
                 detections, result = segment_image(image, labels, embedding, detector, segmenter)
-                segment_ms = (time.perf_counter() - started) * 1000
+                mask_ready_at = time.perf_counter()
+                encode_ms = (encoded_at - pipeline_start) * 1000
+                segment_ms = (mask_ready_at - encoded_at) * 1000
+                latency_ms = round((mask_ready_at - pipeline_start) * 1000)
                 mask = result['combined_mask']
                 overlay = render_overlay(image, detections['boxes'], mask)
                 buffer = io.BytesIO()
                 overlay.save(buffer, format='PNG')
-                self.mask_png = buffer.getvalue()
-                self.detections = len(detections['boxes'])
-                self.vision_status = 'ready'
+                png = buffer.getvalue()
+                with self._lock:
+                    self.mask_png = png
+                    self.mask_version = uuid4().hex
+                    self.mask_latency_ms = latency_ms
+                    self.detections = len(detections['boxes'])
+                    self.vision_status = 'ready'
                 self.log({
                     'step': 'Segment', 'detail': phrase,
                     'text_ms': round(encode_ms), 'segment_ms': round(segment_ms), 'boxes': self.detections,
                 })
-                started = time.perf_counter()
                 timing = self._look(mask, frame.shape[1], frame.shape[0])
                 self.log({'step': 'Head', 'detail': self.head_status, **timing})
             except Exception as exc:
@@ -154,7 +169,7 @@ class Demo:
     def _look(self, mask, width, height):
         started = time.perf_counter()
         if self.robot is None:
-            self.head_status = 'No simulated or real robot is connected. The head will not move.'
+            self.head_status = _NO_ROBOT_STATUS
             return {'head_start_ms': round((time.perf_counter() - started) * 1000)}
         ys, xs = np.nonzero(mask)
         if xs.size == 0:
