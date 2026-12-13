@@ -20,6 +20,8 @@ Text-encoding latency uses one CPU thread, five warmups, and 30 measured `encode
 python -m benchmarks.clip_text tests/fixtures/bus.jpg person --variants baseline tinyclip
 ```
 
+The paired run against the other CLIP variants is in [the CLIP comparison](../README.md).
+
 Static INT8 exports the text tower and the vision tower, including the patch convolution, with the XNNPACK quantizer. The token embedding stays FP32. Build and measure in the ExecuTorch environment:
 
 ```sh

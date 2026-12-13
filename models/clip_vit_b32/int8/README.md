@@ -7,4 +7,4 @@ python -m models.clip_vit_b32.int8.build
 tinysegment encode-text person --variant int8 --output outputs/clip-int8.npz
 ```
 
-The artifact is 61.3 MiB (61.2 MiB resident) against 242.0 MiB for the FP32 text encoder. On the bus fixture its `person` embedding cosine with original CLIP is 0.9998, and the detection counts match the baseline. The scorecard and the TinyCLIP comparison are in [the text quantization note](../text_quant/README.md).
+The artifact is 61.3 MiB (61.2 MiB resident) against 242.0 MiB for the FP32 text encoder. On the bus fixture its `person` embedding cosine with original CLIP is 0.9998, and the detection counts match the baseline. The comparison across CLIP variants is in [the CLIP comparison](../README.md).

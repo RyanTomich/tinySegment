@@ -7,4 +7,4 @@ python -m models.clip_vit_b32.xnnpack_int8.build
 tinysegment encode-text person --variant xnnpack_int8 --output outputs/clip-xnnpack-int8.npz
 ```
 
-The program plus token table is 61.4 MiB. On the bus fixture its `person` embedding cosine with original CLIP is 0.9997, and the detection counts match the baseline. CPU only. The scorecard and the TinyCLIP comparison are in [the text quantization note](../text_quant/README.md).
+The program plus token table is 61.4 MiB. On the bus fixture its `person` embedding cosine with original CLIP is 0.9997, and the detection counts match the baseline. CPU only. The comparison across CLIP variants is in [the CLIP comparison](../README.md).
